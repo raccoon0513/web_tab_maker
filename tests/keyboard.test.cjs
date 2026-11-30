@@ -41,9 +41,9 @@ const assert = require('assert');
   await page.mouse.move(c2x, bar.y + 10); await page.mouse.down(); await page.mouse.move(c4x, bar.y + 10, { steps: 5 }); await page.mouse.up();
   assert.equal(await octaveNow(), '4');
   await page.keyboard.press('Control+ArrowLeft'); assert.equal(await octaveNow(), '3');
-  // Ctrl을 누르고 건반 키(Z, C, V, D)를 눌러도 음이 들어가지 않음. Ctrl + - 도 입력 길이를 바꾸지 않음 (브라우저 확대·축소용)
+  // Ctrl을 누르고 건반 키를 눌러도 음이 들어가지 않음 (Z·X·C·V·D·Y는 명령이라 여기서는 명령이 아닌 G·B·M과, 음 없는 자리의 Ctrl+C)
   const beforeCtrl = JSON.stringify(await saved());
-  for (const k of ['z', 'c', 'v', 'd']) await page.keyboard.press(`Control+${k}`);
+  for (const k of ['g', 'b', 'm', 'c']) await page.keyboard.press(`Control+${k}`);
   await page.waitForTimeout(80);
   assert.equal(JSON.stringify(await saved()), beforeCtrl, 'Ctrl+letter does not insert');
   assert.equal(await pos(), '위치 1마디 1박', 'Ctrl+letter does not move cursor');

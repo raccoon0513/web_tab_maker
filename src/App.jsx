@@ -1486,6 +1486,56 @@ export default function TabEditor() {
     }
   };
 
+  // --- 되돌리기 / 다시 하기 ---
+  // 악보(score)나 악기(instrument)가 바뀔 때마다 바뀌기 전 모습을 쌓아 둠 (최근 HISTORY_LIMIT번).
+  // 음 편집, 붙여넣기, 박자표, 악기 전환, 원곡 변환, 파일 열기, 새 악보가 모두 여기로 들어옴. BPM은 넣지 않음.
+  // 커서가 악보 끝을 넘어가며 빈 마디만 늘어난 것은 편집이 아니므로 쌓지 않음.
+  // 되돌리면 커서는 그 편집 직전 자리로. 기록은 이 화면에만 (새로고침하면 사라짐).
+  const HISTORY_LIMIT = 100;
+  const undoStackRef = useRef([]);
+  const redoStackRef = useRef([]);
+  const lastStateRef = useRef(null);   // 마지막으로 화면에 반영된 { score, instrument, cursor }
+  const restoringRef = useRef(null);   // 되돌리기로 넣은 상태는 다시 쌓지 않음
+  useEffect(() => {
+    const last = lastStateRef.current;
+    const now = { score, instrument, cursor };
+    lastStateRef.current = now;
+    const restoring = restoringRef.current;
+    if (restoring && restoring.score === score && restoring.instrument === instrument) { restoringRef.current = null; return; }
+    if (!last || (last.score === score && last.instrument === instrument)) return;
+    const onlyEmptyMeasuresAdded = last.instrument === instrument && score.length > last.score.length
+      && score.slice(last.score.length).every(m => m.beats.length === 0)
+      && JSON.stringify(score.slice(0, last.score.length)) === JSON.stringify(last.score);
+    if (onlyEmptyMeasuresAdded) return;
+    undoStackRef.current.push(last);
+    if (undoStackRef.current.length > HISTORY_LIMIT) undoStackRef.current.shift();
+    redoStackRef.current = [];
+  }, [score, instrument, cursor]);
+
+  const restoreState = (target) => {
+    if (playbackState !== 'STOPPED') handleStop();
+    restoringRef.current = target;
+    setScore(target.score);
+    setInstrument(target.instrument);
+    setCursor(target.cursor);
+    setSelectedNotes([]);
+    setRangeAnchor(null);
+  };
+  const handleUndo = () => {
+    const prev = undoStackRef.current.pop();
+    if (!prev) { showStatus("되돌릴 작업이 없습니다.", true); return; }
+    redoStackRef.current.push(lastStateRef.current);
+    restoreState(prev);
+    showStatus(`되돌렸습니다. (더 되돌릴 수 있는 작업 ${undoStackRef.current.length}개)`);
+  };
+  const handleRedo = () => {
+    const next = redoStackRef.current.pop();
+    if (!next) { showStatus("다시 할 작업이 없습니다.", true); return; }
+    undoStackRef.current.push(lastStateRef.current);
+    restoreState(next);
+    showStatus(`다시 했습니다. (더 다시 할 수 있는 작업 ${redoStackRef.current.length}개)`);
+  };
+
   // --- 복사·잘라내기·붙여넣기·복제 (입력 모드) ---
   // 클립보드는 이 화면 안에서만 (다른 프로그램과 주고받지 않음). { length, items } (scoreEdit.js copyRange)
   const clipboardRef = useRef(null);
@@ -1561,6 +1611,14 @@ export default function TabEditor() {
 
     // 튜토에서는 악보가 안 보이므로 편집 키를 막음
     if (isTutorialView) return;
+
+    // Ctrl+Z 되돌리기, Ctrl+Shift+Z / Ctrl+Y 다시 하기 (입력·선택·기호 모드 모두)
+    if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      if (e.key.toLowerCase() === 'y' || e.shiftKey) handleRedo();
+      else handleUndo();
+      return;
+    }
 
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
     
@@ -2089,6 +2147,12 @@ export default function TabEditor() {
               <tr><td>피아노 / 기타 악보로 변환</td><td>원곡 패널에서 체크한 트랙을 악보로. 기타는 줄 정보가 있는 음은 그 줄 그대로, 없는 음은 자동 배치 (칠 수 없으면 빨간색)</td></tr>
               <tr><td>MIDI 내보내기</td><td>악보를 MIDI 파일로. 기타는 채널 1~6 = 1~6번 줄(줄 없는 음은 채널 1), 채널 7 = 뮤트. 다른 프로그램에서는 줄마다 트랙으로 보임</td></tr>
               <tr><td>열기 / 저장</td><td>기타 악보와 원곡을 JSON 파일 하나로</td></tr>
+            </tbody></table>
+
+            <h3>되돌리기</h3>
+            <table><tbody>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>되돌리기 (입력·선택·기호 모드 모두, 최근 100번). 커서는 그 편집 직전 자리로</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>다시 하기</td></tr>
             </tbody></table>
 
             <h3>재생</h3>
