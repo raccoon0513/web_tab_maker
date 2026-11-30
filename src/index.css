@@ -1,6 +1,45 @@
 /* 기타 TAB 에디터 스타일
    - 색은 모두 변수로 두고 data-theme(light/dark)에 따라 바뀜
-   - 악보 프로그램 관례: 회색 작업 영역 위에 종이(page), 위쪽 도구 줄, 아래쪽 상태 줄 */
+   - 악보 프로그램 관례: 회색 작업 영역 위에 종이(score-paper), 위쪽 도구 줄, 아래쪽 상태 줄
+
+   ── 화면 목차: 어느 부분 = 어느 이름 (이 이름으로 검색하면 스타일과 코드가 나옴) ──
+
+   전체 틀
+     .app                    화면 전체
+     .toolbar                위쪽 도구 줄 (두 줄)
+       .toolbar-break          도구 줄을 두 줄로 나누는 자리
+       .tool-group             도구 묶음 하나 (아래 id로 구분)
+         #toolbar-modes          입력 / 선택 / 기호
+         #toolbar-playback       재생, 녹음, 정지, 메트로놈
+         #toolbar-tempo          BPM, 박자
+         #toolbar-edit-length    1박으로, 다음 노트까지 (선택 모드)
+         #toolbar-instrument     기타 / 피아노
+         #toolbar-view           오선보·둘 다·TAB·튜토, 높은음/큰보표, 나눔
+         #toolbar-tone           삼각파/기타음, 음색 슬라이더(.tone-slider)
+         #toolbar-file           열기, MIDI 가져오기, 저장, 새 악보
+         #toolbar-display        밝은/어두운 화면, 단축키 안내
+       .tool-button            아이콘·글자 버튼
+       .toggle-group           붙어 있는 토글 버튼 묶음 (눌린 버튼 = aria-pressed)
+       .tool-label             버튼 앞의 작은 글자 (BPM, 박자, 나눔)
+       .input-box              입력칸·선택 상자 (BPM, 박자, 나눔, 격자)
+     .workspace              가운데 회색 작업 영역
+       .main-column            원곡 패널 + 악보를 세로로 묶음
+         .source-panel           원곡(MIDI) 패널: .source-head 위 줄, .source-tracks 트랙 표
+         .cache-warning          저장 공간 부족 경고
+         .score-paper            악보 종이
+           .score-line             악보 한 줄 (.vf-layer = VexFlow 그림, .score-overlay = 커서·선택 표시)
+           .tutorial-view          튜토 화면 (canvas)
+           .playhead               재생 위치 세로선
+     .statusbar              아래쪽 상태 줄 + 건반
+       .status-row             상태 줄
+         .status-cell            칸 하나 (.length-cell = 입력 길이 버튼 칸)
+         .status-message         오른쪽 안내 문구
+       .key-panel              화면 건반 (입력 모드에서만)
+         .octave-bar             옥타브 바 (.octave-window 칠 수 있는 범위, .octave-out-of-range 기타 음역 밖)
+         .piano-keys             건반 한 줄 (.white-key, .black-key, .down = 눌림)
+     .help-backdrop          단축키 안내 창 뒤 배경
+       .help-dialog            단축키 안내 창
+   ─────────────────────────────────────────────────────────────────────────── */
 
 :root,
 [data-theme='light'] {
@@ -100,7 +139,7 @@ body {
   margin-right: 2px;
 }
 
-.tbtn {
+.tool-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -115,25 +154,25 @@ body {
   font: inherit;
   cursor: pointer;
 }
-.tbtn:hover:not(:disabled) { background: var(--chrome-2); border-color: var(--line); }
-.tbtn:disabled { color: var(--muted); opacity: 0.45; cursor: default; }
-.tbtn[aria-pressed='true'] { background: var(--chrome-2); border-color: var(--line); }
-.tbtn.is-recording { color: var(--play); }
-.tbtn.is-recording svg { animation: rec-blink 1s steps(2, start) infinite; }
-.tbtn svg { display: block; }
-.tbtn:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tool-button:hover:not(:disabled) { background: var(--chrome-2); border-color: var(--line); }
+.tool-button:disabled { color: var(--muted); opacity: 0.45; cursor: default; }
+.tool-button[aria-pressed='true'] { background: var(--chrome-2); border-color: var(--line); }
+.tool-button.is-recording { color: var(--play); }
+.tool-button.is-recording svg { animation: rec-blink 1s steps(2, start) infinite; }
+.tool-button svg { display: block; }
+.tool-button:focus-visible, .toggle-group button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 @keyframes rec-blink { to { visibility: hidden; } }
-@media (prefers-reduced-motion: reduce) { .tbtn.is-recording svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .tool-button.is-recording svg { animation: none; } }
 
 /* 둘 중 하나를 고르는 버튼 묶음 (모드, 음색) */
-.seg {
+.toggle-group {
   display: inline-flex;
   border: 1px solid var(--line);
   border-radius: 3px;
   overflow: hidden;
 }
-.seg button {
+.toggle-group button {
   height: 24px;
   padding: 0 9px;
   border: none;
@@ -143,10 +182,10 @@ body {
   font: inherit;
   cursor: pointer;
 }
-.seg button:last-child { border-right: none; }
-.seg button[aria-pressed='true'] { background: var(--accent); color: var(--accent-text); }
+.toggle-group button:last-child { border-right: none; }
+.toggle-group button[aria-pressed='true'] { background: var(--accent); color: var(--accent-text); }
 
-.field {
+.input-box {
   height: 24px;
   border: 1px solid var(--line);
   border-radius: 3px;
@@ -155,9 +194,9 @@ body {
   font: inherit;
   padding: 0 4px;
 }
-.field.bpm { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.input-box.bpm { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
 
-.tone-range { width: 64px; accent-color: var(--accent); }
+.tone-slider { width: 64px; accent-color: var(--accent); }
 
 /* --- 작업 영역과 종이 --- */
 
@@ -167,7 +206,7 @@ body {
   padding: 24px 24px 40px;
 }
 
-.page {
+.score-paper {
   position: relative;
   width: max-content;
   margin: 0 auto;
@@ -177,13 +216,13 @@ body {
 }
 
 /* 원곡 튜토리얼: 악보 줄과 같은 폭, 높이는 화면에 맞춤 */
-.piano-roll {
+.tutorial-view {
   position: relative;
   width: 1200px;
   height: clamp(360px, calc(100vh - 180px), 860px);
   margin-bottom: 16px;
 }
-.piano-roll canvas { display: block; }
+.tutorial-view canvas { display: block; }
 
 .score-line {
   position: relative;
@@ -222,14 +261,14 @@ body {
 /* --- 원곡 정보 (MIDI에서 가져온 음) --- */
 
 /* 원곡 표와 악보 종이를 같은 폭으로 맞춤 (둘 중 넓은 쪽 기준) */
-.sheet-column {
+.main-column {
   display: flex;
   flex-direction: column;
   width: max-content;
   min-width: 100%;
   margin: 0 auto;
 }
-.sheet-column .page { width: auto; margin: 0; }
+.main-column .score-paper { width: auto; margin: 0; }
 
 .source-panel {
   margin-bottom: 12px;
@@ -253,6 +292,9 @@ body {
 .source-head b { color: var(--text); font-weight: 600; }
 .source-head .source-title b { font-size: 14px; }
 .source-head .spacer { flex: 1; }
+.source-grid { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; color: var(--muted); }
+.source-head .source-convert { margin-right: 4px; color: var(--accent); font-weight: 600; }
+.source-tracks .check { width: 1%; text-align: center; padding-right: 0; white-space: nowrap; }
 
 .source-tracks { width: 100%; border-collapse: collapse; }
 .source-tracks th, .source-tracks td { padding: 5px 12px; text-align: left; border-bottom: 1px solid var(--chrome-2); }
@@ -297,8 +339,8 @@ body {
 }
 .status-cell b { color: var(--text); font-weight: 600; }
 .status-cell.on b { color: var(--accent); }
-.status-msg { flex: 1; display: flex; align-items: center; padding: 0 10px; justify-content: flex-end; }
-.status-msg.error { color: var(--play); }
+.status-message { flex: 1; display: flex; align-items: center; padding: 0 10px; justify-content: flex-end; }
+.status-message.error { color: var(--play); }
 
 kbd {
   font: inherit;
@@ -313,49 +355,96 @@ kbd {
 
 /* --- 건반 --- */
 
-.keyboard {
+.key-panel {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 8px 0 10px;
+  padding: 6px 0 10px;
 }
-.key-row { display: flex; gap: 3px; }
-.piano-key {
-  position: relative;
-  width: 34px;
-  height: 32px;
+/* 건반 한 줄: 흰 건반을 나란히, 검은 건반은 그 위에 겹침 (위치는 KeyboardPanel이 계산) */
+.piano-keys { position: relative; height: 72px; }
+.piano-keys .white-key {
+  position: absolute;
+  top: 0;
+  height: 72px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding-bottom: 2px;
+  padding-bottom: 5px;
   background: var(--key-white);
   border: 1px solid var(--line);
-  border-radius: 0 0 3px 3px;
-  color: #55595f;
-  font-size: 10px;
+  border-radius: 0 0 4px 4px;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
 }
-.piano-key .black {
+/* C 건반의 옥타브 이름 */
+.piano-keys .key-note { font-size: 10px; font-weight: 600; color: #55595f; line-height: 1; }
+.piano-keys .black-key {
   position: absolute;
-  top: -1px;
-  right: -11px;
-  width: 20px;
-  height: 18px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding-bottom: 1px;
+  top: 0;
+  height: 44px;
   background: var(--key-black);
-  border-radius: 0 0 2px 2px;
-  color: #c9ccd0;
-  font-size: 9px;
+  border-radius: 0 0 3px 3px;
   z-index: 2;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
 }
-.piano-key.down, .piano-key .black.down { background: var(--accent); color: var(--accent-text); }
+.piano-keys .white-key:hover { filter: brightness(0.95); }
+.piano-keys .black-key:hover { filter: brightness(1.35); }
+.piano-keys .white-key.down, .piano-keys .black-key.down { background: var(--accent); }
+.piano-keys .white-key.down .key-note { color: var(--accent-text); }
+/* 피아노 최고음(C8)보다 높은 건반 */
+.piano-keys .off { opacity: 0.35; pointer-events: none; }
+
+/* 옥타브 바: 피아노 88건반 전체, 밝은 칸 = 지금 칠 수 있는 범위 */
+.octave-bar {
+  position: relative;
+  height: 22px;
+  margin-bottom: 2px;
+  background: var(--key-white);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  overflow: hidden;
+}
+.octave-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--line);
+}
+.octave-tick span { position: absolute; left: 2px; bottom: 1px; font-size: 9px; color: #55595f; line-height: 1; } /* 바 배경은 두 테마 모두 밝은 건반색 */
+.octave-out-of-range { position: absolute; top: 0; bottom: 0; background: rgba(0, 0, 0, 0.2); } /* 기타로 칠 수 없는 범위: 글자가 보이게 반투명 */
+.octave-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  border: 2px solid var(--accent);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+/* 입력 길이 버튼: 악보 글꼴(Bravura)의 음표 기호 */
+/* 상태 줄 안의 작은 버튼 묶음 (24px 줄에 맞춤) */
+.length-cell { gap: 6px; }
+.length-cell .toggle-group button { height: 20px; min-width: 24px; padding: 0 4px; overflow: hidden; }
+.note-icon {
+  display: inline-block;
+  font-family: Bravura, serif;
+  font-size: 16px;
+  line-height: 1;
+  transform: translateY(4px);   /* 음표 기호는 기준선 위로 솟아 있어서 가운데로 내림 */
+}
 
 /* --- 단축키 안내 --- */
 
-.sheet-backdrop {
+.help-backdrop {
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -364,7 +453,7 @@ kbd {
   justify-content: center;
   background: rgba(0, 0, 0, 0.35);
 }
-.sheet {
+.help-dialog {
   width: min(560px, 92vw);
   max-height: 80vh;
   overflow-y: auto;
@@ -373,10 +462,10 @@ kbd {
   border: 1px solid var(--line);
   padding: 16px 20px 18px;
 }
-.sheet:focus { outline: none; }
-.sheet h2 { font-size: 15px; margin: 0 0 4px; }
-.sheet h3 { font-size: 13px; margin: 16px 0 6px; color: var(--muted); font-weight: 600; }
-.sheet table { width: 100%; border-collapse: collapse; }
-.sheet td { padding: 4px 0; border-bottom: 1px solid var(--chrome-2); vertical-align: top; }
-.sheet td:first-child { width: 150px; }
-.sheet .close-row { display: flex; justify-content: flex-end; margin-top: 14px; }
+.help-dialog:focus { outline: none; }
+.help-dialog h2 { font-size: 15px; margin: 0 0 4px; }
+.help-dialog h3 { font-size: 13px; margin: 16px 0 6px; color: var(--muted); font-weight: 600; }
+.help-dialog table { width: 100%; border-collapse: collapse; }
+.help-dialog td { padding: 4px 0; border-bottom: 1px solid var(--chrome-2); vertical-align: top; }
+.help-dialog td:first-child { width: 150px; }
+.help-dialog .close-row { display: flex; justify-content: flex-end; margin-top: 14px; }

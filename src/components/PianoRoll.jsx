@@ -205,7 +205,7 @@ export default function PianoRoll({ timeline, theme, playing, controlRef }) {
   }, [timeline]);
 
   return (
-    <div className="piano-roll" ref={wrapRef}>
+    <div className="tutorial-view" ref={wrapRef}>
       <canvas ref={canvasRef} aria-label="피아노 튜토리얼: 떨어지는 막대가 건반에 닿을 때 그 음을 칩니다" />
     </div>
   );

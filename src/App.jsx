@@ -7,7 +7,9 @@ import { parseMidi, summarizeTrack, countMeasures, pitchName } from './lib/midiI
 import { VIEW_STAFF, VIEW_BOTH, VIEW_TAB, DEFAULT_NOTATION, pitchLabel, timeToX } from './lib/notation';
 import ScoreView, { findMeasure, measureSpanY } from './components/ScoreView';
 import PianoRoll from './components/PianoRoll';
+import KeyboardPanel from './components/KeyboardPanel';
 import { buildScoreTimeline, measureTime, measureAt } from './lib/tutorial';
+import { sourceToScore, GRID_CHOICES, DEFAULT_GRID } from './lib/midiToScore';
 import {
   getAudioCtx, getOutputLatency, resumeAudioCtx, createBus, stopBus,
   playTone, playPercussiveMute, playMetronomeClick, releaseVoice,
@@ -85,7 +87,7 @@ const MODES = [
   { id: 'SYMBOL', label: '기호', key: ']' },
 ];
 const MODE_HINTS = {
-  INPUT: '건반으로 음 입력, 클릭으로 커서 이동',
+  INPUT: '건반으로 음 입력, Shift+←→ 옥타브',
   SELECT: '↑↓ 음정, Ctrl+↑↓ 줄 이동, -/= 길이',
   SYMBOL: '1~6 해당 줄에 뮤트(X)',
 };
@@ -134,17 +136,31 @@ const PIANO_MAP = {
 };
 
 
-// 화면 건반 배열 (실제 피아노처럼 E, B 다음엔 검은 건반 없음)
-const TOP_ROW = [
-  { w: 'q', b: '2' }, { w: 'w', b: '3' }, { w: 'e', b: null }, 
-  { w: 'r', b: '5' }, { w: 't', b: '6' }, { w: 'y', b: '7' }, { w: 'u', b: null }, 
-  { w: 'i', b: '9' }, { w: 'o', b: '0' }, { w: 'p', b: null }
+// 입력 옥타브: 아랫줄(Z) 첫 키가 C 몇인지. PIANO_MAP은 C3 기준
+const OCTAVE_STORAGE_KEY = 'tabEditorOctave';
+const DEFAULT_OCTAVE = 3;
+const MIN_OCTAVE = 1;
+const MAX_OCTAVE = 6;
+const loadOctave = () => {
+  try {
+    const n = Number(localStorage.getItem(OCTAVE_STORAGE_KEY));
+    if (Number.isInteger(n) && n >= MIN_OCTAVE && n <= MAX_OCTAVE) return n;
+  } catch { /* 저장된 값 없음 */ }
+  return DEFAULT_OCTAVE;
+};
+// 기타로 칠 수 있는 음 범위 (6번 줄 개방 E2 ~ 1번 줄 24프렛 E6)
+const GUITAR_RANGE = [40, 88];
+
+// 음표 길이 버튼: Bravura(악보 글꼴)의 음표 기호. DURATION_STEPS와 같은 순서
+const DURATION_BUTTONS = [
+  { glyph: '\uE1D9', label: '16분음표' },
+  { glyph: '\uE1D7', label: '8분음표' },
+  { glyph: '\uE1D5', label: '4분음표' },
+  { glyph: '\uE1D3', label: '2분음표' },
+  { glyph: '\uE1D2', label: '온음표' },
 ];
-const BOTTOM_ROW = [
-  { w: 'z', b: 's' }, { w: 'x', b: 'd' }, { w: 'c', b: null }, 
-  { w: 'v', b: 'g' }, { w: 'b', b: 'h' }, { w: 'n', b: 'j' }, { w: 'm', b: null }, 
-  { w: ',', b: 'l' }, { w: '.', b: ';' }, { w: '/', b: null }
-];
+const DOT_GLYPH = '\uE1E7';
+
 
 // 회전 노브: 위아래로 드래그해서 값 변경, 더블클릭하면 기본값
 //    포커스를 받지 않으므로 스페이스바 등 단축키에 영향 없음
@@ -190,7 +206,10 @@ const Knob = ({ label, value, min, max, defaultValue, onChange, title }) => {
 };
 
 // 원곡(MIDI에서 가져온 음) 정보: 제목, 템포, 박자, 길이, 트랙 표
-const SourcePanel = ({ source, onClear }) => {
+// 변환할 트랙 기본값: 드럼을 뺀 전부
+const defaultConvertTracks = (source) => (source ? source.tracks.filter(t => !t.isDrum).map(t => t.id) : []);
+
+const SourcePanel = ({ source, onClear, convertTrackIds, onToggleTrack, grid, onGridChange, onConvert }) => {
   const firstTempo = source.tempos[0].bpm;
   const firstSig = source.timeSignatures[0];
   const tempoChanges = source.tempos.length - 1;
@@ -204,11 +223,19 @@ const SourcePanel = ({ source, onClear }) => {
         <span>박자 <b>{firstSig.num}/{firstSig.den}</b>{sigChanges > 0 && ` (${sigChanges}번 바뀜)`}</span>
         <span>길이 <b>{countMeasures(source)}마디</b>, {formatDuration(source.durationSec)}</span>
         <span className="spacer" />
-        <button className="tbtn" onClick={onClear}>원곡 지우기</button>
+        <label className="source-grid" title="음의 시작과 길이를 이 음표 단위에 맞춤">
+          격자
+          <select className="input-box" value={grid} onChange={(e) => { onGridChange(Number(e.target.value)); e.target.blur(); }} aria-label="변환 격자">
+            {GRID_CHOICES.map(g => <option key={g.id} value={g.id}>{g.label}</option>)}
+          </select>
+        </label>
+        <button className="tool-button source-convert" onClick={onConvert} disabled={convertTrackIds.length === 0}
+          title="체크한 트랙을 합쳐 피아노 악보로 만듦 (지금 악보를 덮어씀)">피아노 악보로 변환</button>
+        <button className="tool-button" onClick={onClear}>원곡 지우기</button>
       </div>
       <table className="source-tracks">
         <thead>
-          <tr><th>트랙</th><th>악기</th><th className="num">채널</th><th className="num">음 개수</th><th>음역</th><th className="num">동시 최대</th></tr>
+          <tr><th className="check">변환</th><th>트랙</th><th>악기</th><th className="num">채널</th><th className="num">음 개수</th><th>음역</th><th className="num">동시 최대</th></tr>
         </thead>
         <tbody>
           {source.tracks.map(track => {
@@ -216,6 +243,10 @@ const SourcePanel = ({ source, onClear }) => {
             const overGuitar = !track.isDrum && sum.maxPolyphony > GUITAR_MAX_NOTES;
             return (
               <tr key={track.id}>
+                <td className="check">
+                  <input type="checkbox" checked={convertTrackIds.includes(track.id)} onChange={() => onToggleTrack(track.id)}
+                    aria-label={`${track.name} 변환에 넣기`} />
+                </td>
                 <td>{track.name}</td>
                 <td>{track.isDrum ? '드럼' : track.instrument}</td>
                 <td className="num">{track.channel}</td>
@@ -325,7 +356,12 @@ export default function TabEditor() {
   
   // 재생 관련 상태
   const [playbackState, setPlaybackState] = useState('STOPPED'); // 'STOPPED', 'PLAYING', 'PAUSED'
-  const [isOctaveDown, setIsOctaveDown] = useState(false);
+  const [octave, setOctave] = useState(loadOctave);
+  useEffect(() => {
+    try { localStorage.setItem(OCTAVE_STORAGE_KEY, String(octave)); } catch { /* 저장 불가 환경 */ }
+  }, [octave]);
+  // 컴퓨터 키 → 지금 옥타브에서의 음높이
+  const pitchOfKey = (key) => PIANO_MAP[key] + (octave - DEFAULT_OCTAVE) * 12;
 
   const prePlaybackCursorRef = useRef(null); // 재생 전 커서 위치 기억용
   const playbackRef = useRef(null);      // 현재 재생 세션 (스케줄러 타이머, 재생 버스)
@@ -449,6 +485,28 @@ export default function TabEditor() {
     setSource(parsed);
     const noteCount = parsed.tracks.reduce((sum, t) => sum + t.notes.length, 0);
     showStatus(`원곡을 가져왔습니다: 트랙 ${parsed.tracks.length}개, 음 ${noteCount}개`);
+  };
+
+  // MIDI 원곡 → 피아노 악보 (체크한 트랙, 고른 격자). 결과는 피아노 악기
+  const [convertTrackIds, setConvertTrackIds] = useState(() => defaultConvertTracks(initialData.source));
+  const [convertGrid, setConvertGrid] = useState(DEFAULT_GRID);
+  useEffect(() => { setConvertTrackIds(defaultConvertTracks(source)); }, [source]);
+  const toggleConvertTrack = (id) => setConvertTrackIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+
+  const handleConvertSource = () => {
+    if (!source || convertTrackIds.length === 0) return;
+    const hasContent = score.some(m => m.beats.length > 0);
+    if (hasContent && !window.confirm("지금 악보를 원곡에서 만든 피아노 악보로 바꿀까요? 지금 악보는 사라집니다.")) return;
+    if (playbackState !== 'STOPPED') handleStop();
+    const result = sourceToScore(source, { trackIds: convertTrackIds, grid: convertGrid });
+    setScore(result.measures);
+    setBpm(result.bpm);
+    setInstrument('piano');
+    setSelectedNotes([]);
+    setCursor({ mIndex: 0, time: 0 });
+    showStatus(`피아노 악보로 변환했습니다: 음 ${result.noteCount}개, ${result.measures.length}마디, BPM ${result.bpm}`
+      + (result.tempoChanges > 0 ? `. 곡 중간의 템포 변화 ${result.tempoChanges}번은 반영되지 않았습니다 (악보는 BPM 하나).` : ''),
+      result.tempoChanges > 0);
   };
 
   const handleClearSource = () => {
@@ -840,79 +898,103 @@ export default function TabEditor() {
 
   // 통상 입력과 실시간 녹음을 모두 처리하는 범용 insertChord
   //    마디 경계를 넘는 길이는 마디마다 잘라서 붙임줄(tieId)로 연결
-  const insertChord = (keysToProcess, overrideTime = null) => {
+  // pitches: 넣을 음높이들 (컴퓨터 키는 pitchOfKey로 바꿔서 넘김)
+  // keepCursor: 화면 건반 Ctrl+클릭 (커서를 그대로 두고 음만 더해 화음을 쌓음)
+  const insertChord = (pitches, overrideTime = null, keepCursor = false) => {
     const targetDur = currentStep;
 
     // overrideTime이 주어지면(녹음 중) 퀀타이즈된 위치 사용, 아니면 현재 커서 사용
     const basePos = overrideTime || cursor;
     const nextCursor = moveCursor(score, basePos, targetDur);
 
-    setScore(prev => {
-      const newScore = cloneScore(prev);
-      const startAbs = toAbs(newScore, basePos.mIndex, basePos.time);
-      const segments = splitSpanByMeasures(newScore, startAbs, targetDur);
-      ensureMeasures(newScore, fromAbs(newScore, startAbs + targetDur).mIndex);
+    // 결과를 먼저 계산함: 한 음도 못 넣었으면 악보도 커서도 그대로 (Guitar Pro처럼)
+    const newScore = cloneScore(score);
+    const startAbs = toAbs(newScore, basePos.mIndex, basePos.time);
+    const segments = splitSpanByMeasures(newScore, startAbs, targetDur);
+    ensureMeasures(newScore, fromAbs(newScore, startAbs + targetDur).mIndex);
 
-      const tieId = segments.length > 1 ? Date.now().toString() : null;
+    const tieId = segments.length > 1 ? Date.now().toString() : null;
 
-      // 각 조각 위치에 비트를 찾거나 새로 만듦
-      const segBeats = segments.map(seg => {
-        const measure = newScore[seg.mIndex];
-        let beat = measure.beats.find(b => b.time === seg.time);
-        if (!beat) {
-          beat = { time: seg.time, duration: seg.duration, notes: [], tieId };
-          measure.beats.push(beat);
-        }
-        return { measure, beat };
-      });
-
-      let collisionOccurred = false;
-      let outOfRange = false;
-
-      keysToProcess.forEach(key => {
-        let midi = PIANO_MAP[key];
-        if (isOctaveDown) midi -= 12;
-
-        // 피아노: 줄 없이 음 높이만. 같은 음이 이미 있으면 그대로 둠
-        if (isPiano) {
-          if (midi < PIANO_LOWEST || midi > PIANO_HIGHEST) { outOfRange = true; return; }
-          segBeats.forEach(({ beat }) => {
-            if (!beat.notes.some(n => !n.mute && n.pitch === midi)) beat.notes.push({ pitch: midi });
-          });
-          return;
-        }
-
-        if (midi < LOWEST_PITCH) {
-          outOfRange = true;
-          return;
-        }
-
-        // 모든 조각에서 비어 있는 줄 중 가장 낮은 프렛
-        const bestString = lowestFretString(midi, (s) => segBeats.every(({ beat }) => !noteOnString(beat, s)));
-
-        if (bestString) {
-          segBeats.forEach(({ beat }) => { beat.notes.push({ pitch: midi, string: bestString }); });
-        } else {
-          collisionOccurred = true;
-        }
-      });
-
-      if (outOfRange) showStatus(isPiano ? "피아노 건반(A0~C8) 범위를 벗어나는 음입니다." : "스탠다드 튜닝(E2) 범위를 벗어나는 저음입니다.", true);
-      else if (collisionOccurred) showStatus("빈 줄이 없어서 입력하지 못했습니다.", true);
-
-      // 노트가 하나도 안 들어간 비트는 제거
-      segBeats.forEach(({ measure, beat }) => {
-        if (beat.notes.length === 0) measure.beats = measure.beats.filter(b => b !== beat);
-      });
-
-      return newScore;
+    // 각 조각 위치에 비트를 찾거나 새로 만듦
+    const segBeats = segments.map(seg => {
+      const measure = newScore[seg.mIndex];
+      let beat = measure.beats.find(b => b.time === seg.time);
+      if (!beat) {
+        beat = { time: seg.time, duration: seg.duration, notes: [], tieId };
+        measure.beats.push(beat);
+      }
+      return { measure, beat };
     });
 
+    let collisionOccurred = false;
+    let outOfRange = false;
+    let added = 0;
+
+    // 같은 음을 내는 키(예: / 와 E)를 함께 눌러도 한 번만
+    new Set(pitches).forEach(midi => {
+
+      // 피아노: 줄 없이 음 높이만. 같은 음이 이미 있으면 그대로 둠 (그래도 입력한 것으로 봄)
+      if (isPiano) {
+        if (midi < PIANO_LOWEST || midi > PIANO_HIGHEST) { outOfRange = true; return; }
+        segBeats.forEach(({ beat }) => {
+          if (!beat.notes.some(n => !n.mute && n.pitch === midi)) beat.notes.push({ pitch: midi });
+        });
+        added += 1;
+        return;
+      }
+
+      if (midi < LOWEST_PITCH || midi > GUITAR_RANGE[1]) {
+        outOfRange = true;
+        return;
+      }
+
+      // 모든 조각에서 비어 있는 줄 중 가장 낮은 프렛
+      const bestString = lowestFretString(midi, (s) => segBeats.every(({ beat }) => !noteOnString(beat, s)));
+
+      if (bestString) {
+        segBeats.forEach(({ beat }) => { beat.notes.push({ pitch: midi, string: bestString }); });
+        added += 1;
+      } else {
+        collisionOccurred = true;
+      }
+    });
+
+    if (outOfRange) showStatus(isPiano ? "피아노 건반(A0~C8) 범위를 벗어나는 음입니다." : "기타(E2~E6) 범위를 벗어나는 음입니다. Shift+←→로 옥타브를 옮겨 보세요.", true);
+    else if (collisionOccurred) showStatus("빈 줄이 없어서 입력하지 못했습니다.", true);
+
+    // 한 음도 못 넣었으면 아무것도 바꾸지 않음
+    if (added === 0) return;
+
+    // 노트가 하나도 안 들어간 비트는 제거
+    segBeats.forEach(({ measure, beat }) => {
+      if (beat.notes.length === 0) measure.beats = measure.beats.filter(b => b !== beat);
+    });
+    setScore(newScore);
+
     // 녹음 모드가 아닐 때만 커서를 물리적으로 전진시킴
-    if (!overrideTime) {
+    if (!overrideTime && !keepCursor) {
       setCursor(nextCursor);
     }
   };
+
+  // 키를 누르는 즉시 소리로 확인 (칠 수 있는 범위만)
+  const previewPitch = (midi) => {
+    const ok = isPiano ? midi >= PIANO_LOWEST && midi <= PIANO_HIGHEST : midi >= LOWEST_PITCH && midi <= GUITAR_RANGE[1];
+    if (ok) playTone(midi, getAudioCtx().currentTime, 0.4);
+  };
+
+  // 화면 건반 클릭: 그 음을 입력. Ctrl+클릭은 커서 그대로
+  const [mousePitch, setMousePitch] = useState(null); // 마우스로 누르고 있는 건반
+  const handleScreenKeyPress = (pitch, keepCursor) => {
+    if (playbackState === 'RECORDING') return;
+    setMousePitch(pitch);
+    previewPitch(pitch);
+    insertChord([pitch], null, keepCursor);
+  };
+  const handleScreenKeyRelease = () => setMousePitch(null);
+  // 화면 건반에서 눌린 음: 컴퓨터 키 + 마우스
+  const activePitches = new Set([...activeUIKeys].map(pitchOfKey));
+  if (mousePitch != null) activePitches.add(mousePitch);
 
   // 선택된 노트들의 길이를 바꾸고, 바뀐 만큼 뒤의 노트를 모두 당기거나 미는 리플 편집
   //    computeNewDuration(beat) → 새 길이(틱) 또는 { error: 메시지 }
@@ -1387,10 +1469,11 @@ export default function TabEditor() {
     // 화면 스크롤 방지
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
 
-    // Shift: 한 옥타브 아래로 입력 켜기/끄기
-    if (e.key === 'Shift') {
-      e.preventDefault();
-      setIsOctaveDown(prev => !prev);
+    // Shift + ← →: 입력 옥타브 옮기기
+    if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      const next = Math.min(MAX_OCTAVE, Math.max(MIN_OCTAVE, octave + (e.key === 'ArrowRight' ? 1 : -1)));
+      if (next !== octave) setOctave(next);
+      else showStatus(`옥타브는 C${MIN_OCTAVE} ~ C${MAX_OCTAVE} 사이에서 바꿀 수 있습니다.`, true);
       return;
     }
 
@@ -1415,13 +1498,7 @@ export default function TabEditor() {
       chordAccumulatorRef.current.add(key);
       setActiveUIKeys(new Set(activeKeysRef.current));
 
-      // 키를 누르는 즉시 소리로 확인
-      let midi = PIANO_MAP[key];
-      if (isOctaveDown) midi -= 12;
-
-      if (midi >= 40) {
-        playTone(midi, getAudioCtx().currentTime, 0.4);
-      }
+      previewPitch(pitchOfKey(key));
       return;
     }
 
@@ -1458,7 +1535,7 @@ export default function TabEditor() {
     if (e.key === 'ArrowLeft') {
       setCursor(moveCursor(score, cursor, -currentStep));
     }
-  }, [score, cursor, durIdx, isDotted, currentStep, bpm, isOctaveDown, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isTutorialView, handlePlayTutorial, isPiano]);
+  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isTutorialView, handlePlayTutorial, isPiano]);
 
   const handleKeyUp = useCallback((e) => {
     const key = e.key.toLowerCase();
@@ -1472,14 +1549,14 @@ export default function TabEditor() {
         
         // 녹음 중일 땐 퀀타이즈된 시간으로 전달, 아닐 땐 일반 입력
         if (playbackState === 'RECORDING' && lastRecordPressTimeRef.current) {
-           insertChord(keysToProcess, lastRecordPressTimeRef.current);
+           insertChord([...keysToProcess].map(pitchOfKey), lastRecordPressTimeRef.current);
            lastRecordPressTimeRef.current = null;
         } else {
-           insertChord(keysToProcess);
+           insertChord([...keysToProcess].map(pitchOfKey));
         }
       }
     }
-  }, [score, cursor, currentStep, isOctaveDown, playbackState, isPiano]);
+  }, [score, cursor, currentStep, octave, playbackState, isPiano]);
 
   // 버튼을 마우스로 눌러도 포커스를 가져가지 않게 함 (클릭은 그대로 동작)
   //    포커스가 남아 있으면 스페이스바를 눌렀을 때 그 버튼이 다시 눌리는 문제가 있었음
@@ -1499,19 +1576,6 @@ export default function TabEditor() {
     };
   }, [handleKeyDown, handleKeyUp]);
 
-  const PianoKey = ({ whiteLabel, blackLabel }) => {
-    const wKey = whiteLabel.toLowerCase();
-    const bKey = blackLabel?.toLowerCase();
-    return (
-      <div className={`piano-key${activeUIKeys.has(wKey) ? ' down' : ''}`}>
-        {whiteLabel.toUpperCase()}
-        {blackLabel && (
-          <div className={`black${bKey && activeUIKeys.has(bKey) ? ' down' : ''}`}>{blackLabel.toUpperCase()}</div>
-        )}
-      </div>
-    );
-  };
-
   const isSelectMode = editorMode === 'SELECT';
   const isRecording = playbackState === 'RECORDING';
   const cursorBeat = Math.round((cursor.time / beatUnitTicks(cursorTimeSig) + 1) * 100) / 100;
@@ -1522,8 +1586,8 @@ export default function TabEditor() {
       {/* 도구 줄 */}
       <div className="toolbar" role="toolbar" aria-label="편집 도구">
 
-        <div className="tool-group">
-          <div className="seg" role="group" aria-label="편집 모드">
+        <div id="toolbar-modes" className="tool-group">
+          <div className="toggle-group" role="group" aria-label="편집 모드">
             {MODES.map(m => (
               <button key={m.id} aria-pressed={editorMode === m.id} onClick={() => changeMode(m.id)} disabled={isTutorialView || (isPiano && m.id === 'SYMBOL')}
                 title={`${m.label} 모드 (${m.key})`}>{m.label}</button>
@@ -1531,29 +1595,30 @@ export default function TabEditor() {
           </div>
         </div>
 
-        <div className="tool-group" role="group" aria-label="재생">
+
+        <div id="toolbar-playback" className="tool-group" role="group" aria-label="재생">
           {isTutorialView ? (
             <>
-              <button className="tbtn" onClick={() => handlePlayTutorial(true)} title="튜토를 처음부터 재생"><IconPlayFromStart /></button>
-              <button className="tbtn" onClick={() => handlePlayTutorial()} title="튜토를 지금 위치부터 재생 (Space)"><IconPlay /></button>
+              <button className="tool-button" onClick={() => handlePlayTutorial(true)} title="튜토를 처음부터 재생"><IconPlayFromStart /></button>
+              <button className="tool-button" onClick={() => handlePlayTutorial()} title="튜토를 지금 위치부터 재생 (Space)"><IconPlay /></button>
             </>
           ) : (
             <>
-              <button className="tbtn" onClick={() => handlePlay('ALL')} title="처음부터 재생"><IconPlayFromStart /></button>
-              <button className="tbtn" onClick={() => handlePlay('MEASURE')} title="커서가 있는 마디부터 재생 (Space)"><IconPlayMeasure /></button>
-              <button className="tbtn" onClick={() => handlePlay('CURSOR')} title="커서 위치부터 재생"><IconPlay /></button>
-              <button className={`tbtn${isRecording ? ' is-recording' : ''}`} onClick={() => handlePlay('RECORD')}
+              <button className="tool-button" onClick={() => handlePlay('ALL')} title="처음부터 재생"><IconPlayFromStart /></button>
+              <button className="tool-button" onClick={() => handlePlay('MEASURE')} title="커서가 있는 마디부터 재생 (Space)"><IconPlayMeasure /></button>
+              <button className="tool-button" onClick={() => handlePlay('CURSOR')} title="커서 위치부터 재생"><IconPlay /></button>
+              <button className={`tool-button${isRecording ? ' is-recording' : ''}`} onClick={() => handlePlay('RECORD')}
                 title="커서가 있는 마디부터 실시간 녹음 (한 마디 카운트인)"><IconRecord /></button>
             </>
           )}
-          <button className="tbtn" onClick={handleStop} title={isTutorialView ? '멈춤 (Space, 그 자리에서 멈춤)' : '정지 (Space)'}><IconStop /></button>
-          <button className="tbtn" aria-pressed={isMetronome} onClick={() => setIsMetronome(!isMetronome)} disabled={isTutorialView} title="메트로놈 켜기/끄기"><IconMetronome /></button>
+          <button className="tool-button" onClick={handleStop} title={isTutorialView ? '멈춤 (Space, 그 자리에서 멈춤)' : '정지 (Space)'}><IconStop /></button>
+          <button className="tool-button" aria-pressed={isMetronome} onClick={() => setIsMetronome(!isMetronome)} disabled={isTutorialView} title="메트로놈 켜기/끄기"><IconMetronome /></button>
         </div>
 
-        <div className="tool-group">
+        <div id="toolbar-tempo" className="tool-group">
           <span className="tool-label">BPM</span>
           <input
-            className="field bpm"
+            className="input-box bpm"
             type="number"
             value={bpm}
             onChange={(e) => setBpm(Number(e.target.value))}
@@ -1563,7 +1628,7 @@ export default function TabEditor() {
           />
           <span className="tool-label" style={{ marginLeft: '8px' }} title="커서가 있는 마디부터 끝까지 적용">박자</span>
           <select
-            className="field"
+            className="input-box"
             value={cursorTimeSig.num}
             onChange={(e) => { handleTimeSigChange(Number(e.target.value), cursorTimeSig.den); e.target.blur(); }}
             disabled={isTutorialView}
@@ -1573,7 +1638,7 @@ export default function TabEditor() {
           </select>
           <span>/</span>
           <select
-            className="field"
+            className="input-box"
             value={cursorTimeSig.den}
             onChange={(e) => { handleTimeSigChange(cursorTimeSig.num, Number(e.target.value)); e.target.blur(); }}
             disabled={isTutorialView}
@@ -1584,12 +1649,12 @@ export default function TabEditor() {
         </div>
 
         {/* 선택 모드에서만 쓰는 편집 (한 번 누르면 한 번 실행) */}
-        <div className="tool-group" role="group" aria-label="선택한 노트 편집">
-          <button className="tbtn" onClick={handleSetSelectedLength} disabled={!isSelectMode || isTutorialView}
+        <div id="toolbar-edit-length" className="tool-group" role="group" aria-label="선택한 노트 편집">
+          <button className="tool-button" onClick={handleSetSelectedLength} disabled={!isSelectMode || isTutorialView}
             title={`선택한 노트 길이를 현재 박자(${formatBeats(currentStep)}박)로 맞추고 뒤 노트를 당기거나 밂 (선택 모드)`}>
             <IconSetLength />{formatBeats(currentStep)}박으로
           </button>
-          <button className="tbtn" onClick={handleExtendToNextNote} disabled={!isSelectMode || isTutorialView}
+          <button className="tool-button" onClick={handleExtendToNextNote} disabled={!isSelectMode || isTutorialView}
             title="선택한 노트를 다음 노트가 있는 위치까지 늘림 (선택 모드)">
             <IconExtend />다음 노트까지
           </button>
@@ -1598,8 +1663,8 @@ export default function TabEditor() {
         {/* 여기서 줄바꿈: 보기·음색·파일은 둘째 줄 */}
         <div className="toolbar-break" />
 
-        <div className="tool-group">
-          <div className="seg" role="group" aria-label="악기">
+        <div id="toolbar-instrument" className="tool-group">
+          <div className="toggle-group" role="group" aria-label="악기">
             <button aria-pressed={!isPiano} onClick={() => changeInstrument('guitar')} disabled={isTutorialView}
               title="기타: E2 이상, 한 박자 6음까지. TAB 있음">기타</button>
             <button aria-pressed={isPiano} onClick={() => changeInstrument('piano')} disabled={isTutorialView}
@@ -1607,8 +1672,8 @@ export default function TabEditor() {
           </div>
         </div>
 
-        <div className="tool-group">
-          <div className="seg" role="group" aria-label="보기">
+        <div id="toolbar-view" className="tool-group">
+          <div className="toggle-group" role="group" aria-label="보기">
             {VIEWS.map(v => {
               const noNotes = v.id === VIEW_TUTORIAL && !hasPitchedNotes;
               const noTab = isPiano && (v.id === VIEW_TAB || v.id === VIEW_BOTH); // 피아노에는 TAB이 없음
@@ -1635,7 +1700,7 @@ export default function TabEditor() {
           {/* 오선보가 보일 때만: 높은음 / 큰보표 (기타만), 큰보표면 나누는 음 */}
           {!isTutorialView && scoreView !== VIEW_TAB && (
             <>
-              {!isPiano && <div className="seg" role="group" aria-label="오선보 종류" style={{ marginLeft: '8px' }}>
+              {!isPiano && <div className="toggle-group" role="group" aria-label="오선보 종류" style={{ marginLeft: '8px' }}>
                 <button aria-pressed={!notation.grand} onClick={() => setNotation({ ...notation, grand: false })}
                   title="높은음자리표 하나 (기타 관례: 실제 소리보다 한 옥타브 높게 적음)">높은음</button>
                 <button aria-pressed={notation.grand} onClick={() => setNotation({ ...notation, grand: true })}
@@ -1645,7 +1710,7 @@ export default function TabEditor() {
                 <>
                   <span className="tool-label" style={{ marginLeft: '8px' }} title="이 음부터 위는 높은음자리표, 아래는 낮은음자리표">나눔</span>
                   <select
-                    className="field"
+                    className="input-box"
                     value={notation.split}
                     onChange={(e) => { setNotation({ ...notation, split: Number(e.target.value) }); e.target.blur(); }}
                     aria-label="큰보표 나누는 음"
@@ -1659,8 +1724,8 @@ export default function TabEditor() {
           )}
         </div>
 
-        <div className="tool-group">
-          <div className="seg" role="group" aria-label="음색">
+        <div id="toolbar-tone" className="tool-group">
+          <div className="toggle-group" role="group" aria-label="음색">
             <button aria-pressed={toneMode === TONE_BASIC} onClick={() => setToneModeState(TONE_BASIC)} title="음색: 삼각파">삼각파</button>
             <button aria-pressed={toneMode === TONE_PLUCK} onClick={() => setToneModeState(TONE_PLUCK)} title="음색: 기타음">기타음</button>
           </div>
@@ -1670,7 +1735,7 @@ export default function TabEditor() {
               <label className="tool-label" style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: '6px' }}
                 title="톤: 기타음의 고음 차단 (왼쪽일수록 먹먹)">
                 톤
-                <input className="tone-range" type="range" min="0" max="100" value={brightness}
+                <input className="tone-slider" type="range" min="0" max="100" value={brightness}
                   onChange={(e) => setBrightness(Number(e.target.value))}
                   onPointerUp={(e) => e.currentTarget.blur()} />
               </label>
@@ -1686,39 +1751,43 @@ export default function TabEditor() {
 
         <div className="spacer" />
 
-        <div className="tool-group" role="group" aria-label="파일">
-          <label className="tbtn" title="저장해 둔 악보 파일(JSON) 열기">
+        <div id="toolbar-file" className="tool-group" role="group" aria-label="파일">
+          <label className="tool-button" title="저장해 둔 악보 파일(JSON) 열기">
             <IconOpen />
             <input type="file" accept=".json" style={{ display: 'none' }} onChange={handleImportJSON} />
           </label>
-          <label className="tbtn" title="MIDI 파일을 원곡으로 가져오기 (기타 악보는 그대로)">
+          <label className="tool-button" title="MIDI 파일을 원곡으로 가져오기 (기타 악보는 그대로)">
             <IconMidi />MIDI 가져오기
             <input type="file" accept=".mid,.midi,audio/midi,audio/x-midi" style={{ display: 'none' }} onChange={handleImportMidi} />
           </label>
-          <button className="tbtn" onClick={handleExportJSON} title="악보를 파일(JSON)로 저장"><IconSave /></button>
-          <button className="tbtn" onClick={handleResetScore} title="새 악보 (지금 악보를 지우고 새로 시작)"><IconNew /></button>
+          <button className="tool-button" onClick={handleExportJSON} title="악보를 파일(JSON)로 저장"><IconSave /></button>
+          <button className="tool-button" onClick={handleResetScore} title="새 악보 (지금 악보를 지우고 새로 시작)"><IconNew /></button>
         </div>
 
-        <div className="tool-group end">
-          <button className="tbtn" onClick={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}
+        <div id="toolbar-display" className="tool-group end">
+          <button className="tool-button" onClick={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}
             title={theme === 'dark' ? '밝은 화면으로' : '어두운 화면으로'}>
             {theme === 'dark' ? <IconSun /> : <IconMoon />}
           </button>
-          <button className="tbtn" onClick={() => setIsHelpOpen(true)} title="단축키 안내"><IconHelp /></button>
+          <button className="tool-button" onClick={() => setIsHelpOpen(true)} title="단축키 안내"><IconHelp /></button>
         </div>
       </div>
 
       {/* 작업 영역: 회색 바탕 위의 악보 종이 */}
       <div className="workspace">
-        <div className="sheet-column">
+        <div className="main-column">
         {/* 원곡 정보는 악보 보기에서만 (튜토는 튜토리얼 화면만) */}
-        {source && !isTutorialView && <SourcePanel source={source} onClear={handleClearSource} />}
+        {source && !isTutorialView && (
+          <SourcePanel source={source} onClear={handleClearSource}
+            convertTrackIds={convertTrackIds} onToggleTrack={toggleConvertTrack}
+            grid={convertGrid} onGridChange={setConvertGrid} onConvert={handleConvertSource} />
+        )}
         {cacheFull && (
           <p className="cache-warning" role="alert">
             원곡이 커서 브라우저에 자동 저장하지 못했습니다. 닫기 전에 저장 버튼으로 파일을 받아 두세요.
           </p>
         )}
-        <div className="page" ref={scoreAreaRef}>
+        <div className="score-paper" ref={scoreAreaRef}>
           {/* 재생 진행 바 (재생 중에만 표시, 위치는 updatePlayhead가 매 프레임 갱신) */}
           <div ref={playheadRef} className="playhead" />
           {isTutorialView ? (
@@ -1756,40 +1825,59 @@ export default function TabEditor() {
           ) : (<>
           <span className="status-cell">모드 <b>{MODES.find(m => m.id === editorMode).label}</b></span>
           <span className="status-cell">{MODE_HINTS[editorMode]}</span>
-          <span className="status-cell">길이 <b>{formatBeats(currentStep)}박</b> <kbd>-</kbd><kbd>+</kbd></span>
-          <span className={`status-cell${isDotted ? ' on' : ''}`}>점음표 <b>{isDotted ? '켬' : '끔'}</b> <kbd>\</kbd></span>
-          <span className={`status-cell${isOctaveDown ? ' on' : ''}`}>한 옥타브 아래 <b>{isOctaveDown ? '켬' : '끔'}</b> <kbd>Shift</kbd></span>
+          {editorMode === 'INPUT' && <span className="status-cell">옥타브 <b>C{octave}</b> <kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd></span>}
+          {/* 입력 길이: 음표 그림으로 지금 길이를 보여줌 (단축키 - = \ 와 같은 상태) */}
+          {editorMode === 'INPUT' && (
+            <span className="status-cell length-cell">
+              길이
+              <span className="toggle-group length-buttons" role="group" aria-label="입력 길이">
+                {DURATION_BUTTONS.map((d, i) => (
+                  <button key={d.label} aria-pressed={durIdx === i} onClick={() => setDurIdx(i)}
+                    aria-label={d.label} title={`${d.label} (- = 로 바꾸기)`}>
+                    <span className="note-icon" aria-hidden="true">{d.glyph}</span>
+                  </button>
+                ))}
+              </span>
+              <span className="toggle-group length-buttons">
+                <button aria-pressed={isDotted} onClick={() => setIsDotted(v => !v)}
+                  aria-label="점음표" title="점음표: 길이 1.5배 (\\)">
+                  <span className="note-icon" aria-hidden="true">{DURATION_BUTTONS[durIdx].glyph}{DOT_GLYPH}</span>
+                </button>
+              </span>
+            </span>
+          )}
           <span className="status-cell">위치 <b>{cursor.mIndex + 1}마디 {cursorBeat}박</b></span>
           </>)}
-          <span className={`status-msg${status && status.isError ? ' error' : ''}`} role="status" aria-live="polite">
+          <span className={`status-message${status && status.isError ? ' error' : ''}`} role="status" aria-live="polite">
             {status ? status.text : ''}
           </span>
         </div>
 
-        {/* 컴퓨터 키보드 안내: 악보 입력용이라 튜토에서는 숨김 */}
-        {!isTutorialView && <div className="keyboard" aria-hidden="true">
-          <div className="key-row">
-            {TOP_ROW.map((keyData) => <PianoKey key={keyData.w} whiteLabel={keyData.w} blackLabel={keyData.b} />)}
-          </div>
-          <div className="key-row">
-            {BOTTOM_ROW.map((keyData) => <PianoKey key={keyData.w} whiteLabel={keyData.w} blackLabel={keyData.b} />)}
-          </div>
-        </div>}
+        {/* 건반 패널: 입력 모드에서만 (튜토에서는 숨김) */}
+        {!isTutorialView && editorMode === 'INPUT' && (
+          <KeyboardPanel
+            low={pitchOfKey('z')} high={pitchOfKey('p')} activePitches={activePitches}
+            octave={octave} minOctave={MIN_OCTAVE} maxOctave={MAX_OCTAVE} onOctaveChange={setOctave}
+            usableRange={isPiano ? null : GUITAR_RANGE}
+            onKeyPress={handleScreenKeyPress} onKeyRelease={handleScreenKeyRelease}
+          />
+        )}
       </div>
 
       {/* 단축키 안내 */}
       {isHelpOpen && (
-        <div className="sheet-backdrop" onClick={() => setIsHelpOpen(false)}>
-          <div className="sheet" role="dialog" aria-modal="true" aria-label="단축키 안내" tabIndex={-1} autoFocus onClick={e => e.stopPropagation()}>
+        <div className="help-backdrop" onClick={() => setIsHelpOpen(false)}>
+          <div className="help-dialog" role="dialog" aria-modal="true" aria-label="단축키 안내" tabIndex={-1} autoFocus onClick={e => e.stopPropagation()}>
             <h2>단축키</h2>
 
             <h3>입력 모드</h3>
             <table><tbody>
               <tr><td><kbd>Z</kbd> ~ <kbd>/</kbd></td><td>아래쪽 건반 (C3부터)</td></tr>
               <tr><td><kbd>Q</kbd> ~ <kbd>P</kbd></td><td>위쪽 건반 (C4부터)</td></tr>
-              <tr><td><kbd>-</kbd> <kbd>=</kbd> 또는 <kbd>↓</kbd> <kbd>↑</kbd></td><td>입력 길이 바꾸기</td></tr>
+              <tr><td><kbd>-</kbd> <kbd>=</kbd> 또는 <kbd>↓</kbd> <kbd>↑</kbd></td><td>입력 길이 바꾸기 (툴바 음표 버튼으로도)</td></tr>
               <tr><td><kbd>\</kbd></td><td>점음표 켜기/끄기</td></tr>
-              <tr><td><kbd>Shift</kbd></td><td>한 옥타브 아래로 입력 켜기/끄기</td></tr>
+              <tr><td><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>입력 옥타브 내리기/올리기 (아랫줄 Z가 C1~C6). 건반 위 바를 클릭하거나 끌어도 됨</td></tr>
+              <tr><td>화면 건반 클릭</td><td>그 음을 입력. <kbd>Ctrl</kbd>+클릭은 커서를 그대로 두고 음만 더함 (화음)</td></tr>
               <tr><td><kbd>←</kbd> <kbd>→</kbd>, 클릭</td><td>커서 이동</td></tr>
               <tr><td><kbd>Del</kbd> <kbd>Backspace</kbd></td><td>커서 위치의 노트 지우기</td></tr>
             </tbody></table>
@@ -1833,7 +1921,7 @@ export default function TabEditor() {
             </tbody></table>
 
             <div className="close-row">
-              <button className="tbtn" onClick={() => setIsHelpOpen(false)}>닫기 <kbd>Esc</kbd></button>
+              <button className="tool-button" onClick={() => setIsHelpOpen(false)}>닫기 <kbd>Esc</kbd></button>
             </div>
           </div>
         </div>
