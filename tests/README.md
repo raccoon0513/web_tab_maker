@@ -15,7 +15,7 @@ npx playwright install chromium
 ## 실행
 
 ```
-npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 25개 → 요약)
+npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 26개 → 요약)
 npm test -- keyboard grand   # 이름에 keyboard 또는 grand가 들어간 것만
 npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드를 안 고쳤을 때)
 ```
@@ -45,6 +45,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 |---|---|
 | `model.test.mjs` | 데이터 형식, 옛 형식(v1·v2) 변환, 시간 계산, 기타 줄·프렛 계산 |
 | `instrument.test.mjs` | 악기 저장, 피아노 → 기타 줄 자동 배치, 칠 수 없는 음 |
+| `placement.test.mjs` | 줄 자동 배치: 손 폭, 손 이동(예전 방식과 비교), 울리는 줄, 붙임줄, 7음 화음, 다시 배치해도 같음, 200마디 속도 |
 | `midi.test.mjs` | MIDI 파일 읽기 (`fixtures/test_song.mid`, `broken.mid`를 새로 만들어 씀) |
 | `midiToScore.test.mjs` | MIDI → 피아노 악보 변환 (격자, 붙임줄, sustain, 박자 변화) |
 | `midiExport.test.mjs` | MIDI 내보내기(줄마다 채널) → 다시 읽기 → 기타/피아노 악보: 줄·뮤트·붙임줄·박자 유지, 보통 MIDI를 줄 정보로 오해하지 않음 |

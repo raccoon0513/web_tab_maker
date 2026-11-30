@@ -7,7 +7,8 @@ const { Midi } = createRequire(import.meta.url)('@tonejs/midi');
 import { scoreToMidi, scoreToNoteEvents, MIDI_PPQ } from '../src/lib/midiExport.js';
 import { parseMidi } from '../src/lib/midiImport.js';
 import { sourceToScore } from '../src/lib/midiToScore.js';
-import { assignStrings, fretOf } from '../src/lib/guitar.js';
+import { fretOf } from '../src/lib/guitar.js';
+import { assignStrings } from '../src/lib/stringPlacement.js';
 import { makeMeasure } from '../src/lib/scoreModel.js';
 
 // --- 시험용 기타 악보: 4/4 한 마디 + 3/4 한 마디 ---

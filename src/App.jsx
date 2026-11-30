@@ -24,7 +24,8 @@ import {
   buildMeasureStarts, toAbs, fromAbs, moveCursor, splitSpanByMeasures,
   loadScoreData, serializeScore, formatBeats,
 } from './lib/scoreModel';
-import { STANDARD_TUNING as TUNING, LOWEST_PITCH, noteOnString, lowestFretString, noteId, findNoteById, assignStrings } from './lib/guitar';
+import { STANDARD_TUNING as TUNING, LOWEST_PITCH, noteOnString, lowestFretString, noteId, findNoteById } from './lib/guitar';
+import { assignStrings } from './lib/stringPlacement';
 import { PIANO_LOWEST, PIANO_HIGHEST } from './lib/tutorial';
 
 // --- 상수 모음 ---

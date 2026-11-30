@@ -43,48 +43,11 @@ export const noteId = (note) => (note.string != null ? `s${note.string}` : `p${n
 export const findNoteById = (beat, id) => beat.notes.find((n) => noteId(n) === id);
 
 // 줄에 놓여 있고, 그 줄로 칠 수 있는 음인지 (프렛 0~24)
-const playableOn = (note, tuning) => {
+export const playableOn = (note, tuning) => {
   if (note.string == null || !tuning[note.string]) return false;
   if (note.mute) return true;
   const fret = note.pitch - tuning[note.string];
   return fret >= 0 && fret <= MAX_FRET;
 };
 
-// 악보를 기타로 바꿀 때 줄 배치 (원본은 그대로, 새 악보를 돌려줌)
-//   - 이미 칠 수 있는 줄에 있는 음은 그대로 (피아노로 갔다 돌아온 음은 원래 TAB 그대로)
-//   - 나머지는 높은 음부터 남은 줄 중 가장 낮은 프렛에
-//   - 그래도 못 놓는 음(E2보다 낮음, 줄이 모자람)은 줄 없이 남김 → 화면에 빨간색
-//   반환: { measures, unplaced: 줄 없이 남은 음 개수 }
-export const assignStrings = (measures, tuning = STANDARD_TUNING) => {
-  let unplaced = 0;
-  const out = measures.map((m) => ({
-    ...m,
-    beats: m.beats.map((b) => {
-      const used = new Set();
-      const keep = [];
-      const rest = [];
-      b.notes.forEach((n) => {
-        if (playableOn(n, tuning) && !used.has(n.string)) {
-          used.add(n.string);
-          keep.push({ ...n });
-        } else {
-          rest.push(n);
-        }
-      });
-      // 뮤트는 줄이 있어야만 존재하므로 위에서 다 놓임. 남은 것은 음높이 있는 음
-      rest.sort((a, c) => c.pitch - a.pitch).forEach((n) => {
-        const { string: _old, ...plain } = n;
-        const s = lowestFretString(n.pitch, (k) => !used.has(k), tuning);
-        if (s) {
-          used.add(s);
-          keep.push({ ...plain, string: s });
-        } else {
-          unplaced += 1;
-          keep.push(plain);
-        }
-      });
-      return { ...b, notes: keep };
-    }),
-  }));
-  return { measures: out, unplaced };
-};
+// 줄 자동 배치(assignStrings)는 곡 전체를 보고 정하므로 stringPlacement.js에 있다
