@@ -191,16 +191,17 @@ const Knob = ({ label, value, min, max, defaultValue, onChange, title }) => {
 
   return (
     <div
+      className="eq-knob"
       title={`${title} (드래그: 조절, 더블클릭: 기본값 ${defaultValue > 0 ? '+' : ''}${defaultValue}dB)`}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
       onDoubleClick={() => onChange(defaultValue)}
       style={{ display: 'flex', alignItems: 'center', gap: '3px', cursor: 'ns-resize', userSelect: 'none', touchAction: 'none' }}
     >
-      <svg width={KNOB_SIZE} height={KNOB_SIZE}>
+      <svg className="eq-knob-dial" width={KNOB_SIZE} height={KNOB_SIZE}>
         <circle cx={r} cy={r} r={r - 1} style={{ fill: 'var(--chrome-3)', stroke: value === 0 ? 'var(--line)' : 'var(--accent)' }} strokeWidth="1.5" />
         <line x1={r} y1={r} x2={tipX} y2={tipY} style={{ stroke: 'var(--text)' }} strokeWidth="2" strokeLinecap="round" />
       </svg>
-      <span style={{ fontSize: '11px', color: 'var(--muted)', minWidth: '27px', fontVariantNumeric: 'tabular-nums' }}>
+      <span className="eq-knob-value" style={{ fontSize: '11px', color: 'var(--muted)', minWidth: '27px', fontVariantNumeric: 'tabular-nums' }}>
         {label} {value > 0 ? '+' : ''}{value}
       </span>
     </div>
@@ -227,9 +228,9 @@ const SourcePanel = ({ source, onClear, convertTrackIds, onToggleTrack, grid, on
     <section className="source-panel" aria-label="원곡">
       <div className="source-head">
         <span className="source-title">원곡 <b>{source.title}</b></span>
-        <span>템포 <b>{firstTempo}</b>{tempoChanges > 0 && ` (${tempoChanges}번 바뀜)`}</span>
-        <span>박자 <b>{firstSig.num}/{firstSig.den}</b>{sigChanges > 0 && ` (${sigChanges}번 바뀜)`}</span>
-        <span>길이 <b>{countMeasures(source)}마디</b>, {formatDuration(source.durationSec)}</span>
+        <span className="source-stat">템포 <b>{firstTempo}</b>{tempoChanges > 0 && ` (${tempoChanges}번 바뀜)`}</span>
+        <span className="source-stat">박자 <b>{firstSig.num}/{firstSig.den}</b>{sigChanges > 0 && ` (${sigChanges}번 바뀜)`}</span>
+        <span className="source-stat">길이 <b>{countMeasures(source)}마디</b>, {formatDuration(source.durationSec)}</span>
         <span className="spacer" />
         <label className="source-grid" title="음의 시작과 길이를 이 음표 단위에 맞춤">
           격자
@@ -1681,7 +1682,7 @@ export default function TabEditor() {
           >
             {Array.from({ length: MAX_TIME_SIG_NUM }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}
           </select>
-          <span>/</span>
+          <span className="time-sig-slash">/</span>
           <select
             className="input-box"
             value={cursorTimeSig.den}

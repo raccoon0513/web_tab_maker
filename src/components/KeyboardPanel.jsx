@@ -91,7 +91,7 @@ export default function KeyboardPanel({
         )}
         {WHITES.filter((p) => p % 12 === 0 && p < HIGHEST).map((p) => (
           <div key={p} className="octave-tick" style={{ left: `${xOf(p) * 100}%` }}>
-            <span>{noteName(p)}</span>
+            <span className="octave-tick-label">{noteName(p)}</span>
           </div>
         ))}
         <div className="octave-window" style={{ left: `${xOf(low) * 100}%`, width: `${(xEndOf(Math.min(high, HIGHEST)) - xOf(low)) * 100}%` }} />

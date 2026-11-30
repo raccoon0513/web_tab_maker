@@ -101,14 +101,16 @@ export default function ScoreView({
               const cursorHere = cursor.mIndex === m.mIndex && cursor.time < m.len;
               const numberY = (m.staffLines ? m.staffLines[0] : m.tabLines[0]) - 12;
               return (
-                <g key={m.mIndex}>
+                <g key={m.mIndex} className="score-measure">
                   {/* 마디 번호 */}
-                  <text x={m.x0 + 3} y={numberY} fontSize="10" fontStyle="italic" style={{ fill: 'var(--muted)' }}>
+                  <text className="measure-number" x={m.x0 + 3} y={numberY} fontSize="10" fontStyle="italic" style={{ fill: 'var(--muted)' }}>
                     {m.mIndex + 1}
                   </text>
 
+                  {/* 커서: 다음 음이 들어갈 자리 */}
                   {cursorHere && (
                     <rect
+                      className="score-cursor"
                       x={timeToX(m, cursor.time) - CURSOR_HALF_WIDTH} y={y0}
                       width={CURSOR_HALF_WIDTH * 2} height={y1 - y0}
                       style={{ fill: 'var(--accent-soft)' }}
@@ -132,13 +134,13 @@ export default function ScoreView({
                       <g key={`${ev.time}-${n.id}`} className="selected-note">
                         {n.tabY !== null && (
                           <>
-                            <rect x={ev.tabX - w / 2} y={n.tabY - 7} width={w} height="14" rx="1.5" style={{ fill: 'var(--accent)' }} />
+                            <rect className="selected-note-box" x={ev.tabX - w / 2} y={n.tabY - 7} width={w} height="14" rx="1.5" style={{ fill: 'var(--accent)' }} />
                             <text x={ev.tabX} y={n.tabY + 4.5} fontSize="12" fontWeight="600" textAnchor="middle"
                               className="fret-text" style={{ fill: 'var(--accent-text)' }}>{label}</text>
                           </>
                         )}
                         {n.staffY !== null && (
-                          <ellipse cx={ev.staffX} cy={n.staffY} rx="7.5" ry="5.5"
+                          <ellipse className="selected-note-head" cx={ev.staffX} cy={n.staffY} rx="7.5" ry="5.5"
                             style={{ fill: 'var(--accent)', fillOpacity: 0.45, stroke: 'var(--accent)', strokeWidth: 1.5 }} />
                         )}
                       </g>
