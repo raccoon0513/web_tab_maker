@@ -1,14 +1,19 @@
 // 악보 화면: VexFlow가 줄마다 오선보/TAB을 그리고, 그 위 투명한 층에서 커서·선택·클릭을 처리
 //
+// 입력 모드 마우스: 클릭 = 커서 옮기기, Shift+클릭 = 커서에서 그 자리까지 구간 선택,
+// 끌기 = 누른 자리부터 끈 자리까지 구간 선택 (다음 줄로 넘어가도 이어짐). 4px 넘게 움직여야 끌기로 봄.
+//
 // 좌표는 모두 notation.js의 engrave 결과에서 가져온다. 그래서 오선보만, 둘 다, TAB만 세 가지 보기에서
 // 커서·선택·클릭·재생 진행 바가 같은 코드로 동작한다.
 
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { Renderer } from 'vexflow/bravura';
 import { engrave, timeToX, xToTime } from '../lib/notation';
+import { buildMeasureStarts } from '../lib/scoreModel';
 
 const CURSOR_HALF_WIDTH = 9;
 const CURSOR_MARGIN = 7; // 줄 위아래로 넘치는 정도
+const DRAG_THRESHOLD = 4; // 이만큼(px) 움직여야 끌기
 
 // 테마 색을 CSS 변수에서 읽어 VexFlow에 넘김 (VexFlow는 색을 직접 받아야 함)
 //   el: 악보 안의 요소. 테마는 .app의 data-theme로 정해지므로 문서 루트가 아니라 그 안에서 읽어야
@@ -35,9 +40,12 @@ export const findMeasure = (engraving, mIndex) => {
 };
 
 export default function ScoreView({
-  score, view, tieInfo, theme, notation, cursor, selectedNotes, step, clickable, onPickPosition, engravingRef, lineElsRef,
+  score, view, tieInfo, theme, notation, cursor, range, selectedNotes, step, clickable, onPickPosition, onDragRange, engravingRef, lineElsRef,
 }) {
   const engraving = useMemo(() => engrave(score, view, tieInfo, theme, notation), [score, view, tieInfo, theme, notation]);
+  const measureStarts = useMemo(() => buildMeasureStarts(score), [score]);
+  const overlayRefs = useRef([]);
+  const dragRef = useRef(null);
   const vfRefs = useRef([]);
   const drawnRef = useRef([]); // 줄마다 마지막으로 그린 { line, theme } (바뀐 줄만 다시 그림)
 
@@ -67,15 +75,53 @@ export default function ScoreView({
   const isSelected = (mIndex, time, id) =>
     selectedNotes.some((s) => s.mIndex === mIndex && s.time === time && s.id === id);
 
-  // 클릭한 위치 → (마디, 박자 단위로 내림한 위치)
-  const handleClick = (e, line) => {
-    if (!clickable) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const m = line.measures.find((mm) => x >= mm.x0 && x < mm.x1);
-    if (!m) return;
-    const time = Math.min(Math.max(0, xToTime(m, x)), m.len - 1);
-    onPickPosition({ mIndex: m.mIndex, time: Math.floor(time / step) * step });
+  // 화면 좌표 → (마디, 입력 길이 단위로 내림한 위치). clamp: 마디 밖이면 가장 가까운 마디로 (끌 때)
+  const posAt = (clientX, clientY, li, clamp) => {
+    let lineIndex = li;
+    if (clamp) {
+      // 끌다가 다른 줄로 가면 그 줄을 씀 (세로로 가장 가까운 줄)
+      let best = null;
+      overlayRefs.current.forEach((el, i) => {
+        if (!el || i >= engraving.lines.length) return;
+        const r = el.getBoundingClientRect();
+        const d = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0;
+        if (!best || d < best.d) best = { i, d };
+      });
+      if (best) lineIndex = best.i;
+    }
+    const line = engraving.lines[lineIndex];
+    const el = overlayRefs.current[lineIndex];
+    if (!line || !el) return null;
+    const x = clientX - el.getBoundingClientRect().left;
+    let m = line.measures.find((mm) => x >= mm.x0 && x < mm.x1);
+    if (!m) {
+      if (!clamp) return null;
+      m = x < line.measures[0].x0 ? line.measures[0] : line.measures.at(-1);
+    }
+    // 커서 막대는 열의 시작 위치를 가운데로 그려지므로, 막대 왼쪽 끝부터 그 열로 봄
+    const time = Math.min(Math.max(0, xToTime(m, x + CURSOR_HALF_WIDTH)), m.len - 1);
+    return { mIndex: m.mIndex, time: Math.floor(time / step) * step };
+  };
+
+  const handlePointerDown = (e, li) => {
+    if (!clickable || e.button !== 0) return;
+    dragRef.current = { x: e.clientX, y: e.clientY, li, moved: false, anchor: posAt(e.clientX, e.clientY, li, true) };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const handlePointerMove = (e) => {
+    const d = dragRef.current;
+    if (!d || !d.anchor) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
+    d.moved = true;
+    const head = posAt(e.clientX, e.clientY, d.li, true);
+    if (head && onDragRange) onDragRange(d.anchor, head);
+  };
+  const handlePointerUp = (e) => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (!d || d.moved) return;
+    const pos = posAt(e.clientX, e.clientY, d.li, false);
+    if (pos) onPickPosition(pos, { shift: e.shiftKey });
   };
 
   return (
@@ -91,10 +137,14 @@ export default function ScoreView({
 
           <svg
             className="score-overlay"
+            ref={(el) => { overlayRefs.current[li] = el; }}
             width={line.width}
             height={line.height}
-            style={{ cursor: clickable ? 'pointer' : 'default' }}
-            onClick={(e) => handleClick(e, line)}
+            style={{ cursor: clickable ? 'pointer' : 'default', touchAction: 'none' }}
+            onPointerDown={(e) => handlePointerDown(e, li)}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={() => { dragRef.current = null; }}
           >
             {line.measures.map((m) => {
               const [y0, y1] = measureSpanY(m);
@@ -106,6 +156,19 @@ export default function ScoreView({
                   <text className="measure-number" x={m.x0 + 3} y={numberY} fontSize="10" fontStyle="italic" style={{ fill: 'var(--muted)' }}>
                     {m.mIndex + 1}
                   </text>
+
+                  {/* 선택 구간 (입력 모드): 이 마디에 걸친 부분만 */}
+                  {range && (() => {
+                    const rs = range.start - measureStarts[m.mIndex];
+                    const re = range.end - measureStarts[m.mIndex];
+                    if (re <= 0 || rs >= m.len) return null;
+                    const xa = timeToX(m, Math.max(rs, 0)) - CURSOR_HALF_WIDTH;
+                    const xb = re >= m.len ? timeToX(m, m.len) : timeToX(m, re) - CURSOR_HALF_WIDTH;
+                    return (
+                      <rect className="score-range" x={xa} y={y0} width={Math.max(2, xb - xa)} height={y1 - y0}
+                        style={{ fill: 'var(--accent-soft)', stroke: 'var(--accent)', strokeOpacity: 0.5 }} />
+                    );
+                  })()}
 
                   {/* 커서: 다음 음이 들어갈 자리 */}
                   {cursorHere && (

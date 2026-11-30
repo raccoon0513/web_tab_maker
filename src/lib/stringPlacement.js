@@ -176,7 +176,7 @@ export const assignStrings = (measures, tuning = STANDARD_TUNING) => {
   }
 
   let unplaced = 0;
-  const strip = (n) => { const { string: _old, ...plain } = n; return plain; };
+  const strip = (n) => { const plain = { ...n }; delete plain.string; return plain; };
   // 순서: 정해진 음, 새로 놓은 음, 빨간 음 (몇 번을 다시 배치해도 같은 결과가 되도록)
   decisions.forEach((slot) => {
     const placed = [];

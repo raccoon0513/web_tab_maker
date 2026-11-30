@@ -20,7 +20,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 26개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 28개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -36,6 +36,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/index.css` | 모든 스타일. 맨 위에 **화면 목차**(어느 부분 = 어느 클래스), 테마 색 변수 |
 | `src/lib/scoreModel.js` | 악보 데이터 형식, 저장/불러오기, 옛 형식 변환, 시간(tick) 계산 |
 | `src/lib/guitar.js` | 기타 지식: 튜닝, 프렛 계산, `noteId`, `playableOn`, 입력할 때 줄 고르기 `lowestFretString` |
+| `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기 |
 | `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐 |
 | `src/lib/notation.js` | 악보 그리기 (VexFlow): 오선보·큰보표·TAB, 줄 나누기, 줄 단위 캐시 |
 | `src/components/ScoreView.jsx` | 악보 화면. VexFlow 그림 위에 커서·선택·클릭용 SVG를 겹침 |
@@ -98,6 +99,11 @@ Note    = { pitch, string?, sustain? }  또는  { string, mute: true }
 - 화면 건반(한 줄, 컴퓨터 키 글자 없음, C 이름만): 클릭하면 입력하고 커서 전진, Ctrl+클릭은 커서 그대로(화음 쌓기).
 - 길이: 상태 줄의 음표 그림 버튼(16분~온음표 + 점), 단축키 `-` `=` `\`.
 - 한 음도 못 넣으면(범위 밖, 빈 줄 없음) 악보도 커서도 그대로.
+- **구간 선택(입력 모드)**: Shift+←/→(한 열 = 입력 길이 한 칸), 악보 끌기, Shift+클릭. 시작 열(`rangeAnchor`)과 커서 열을 모두 포함.
+  그냥 ←/→, 클릭, 음 입력, 모드 전환, Esc로 풀림. 상태 줄에 "선택 N박". 클릭 영역은 커서 막대가 보이는 자리와 같음(막대 왼쪽 끝부터 그 열).
+- **Backspace**: 음만 지우고 자리 유지(구간이 없으면 커서 자리 음, 붙임줄이면 묶음 전체).
+  **Delete**: 지우고 뒤의 음을 그만큼 앞으로 당김(구간이 없으면 커서 자리 음의 길이, 빈자리면 다음 음 전까지 최대 한 열).
+  당기면 음이 마디 경계를 넘어 흐르고, 걸치는 음은 잘라서 붙임줄. 마디 박자표는 그 자리에 남음. 계산은 `scoreEdit.js`(시간표로 펼쳤다 다시 나눔).
 
 **MIDI**
 - 가져오면 원곡 패널(트랙 표)에 정보만. "피아노 / 기타 악보로 변환": 체크한 트랙(기본: 드럼 제외 전부)을

@@ -11,6 +11,7 @@ import KeyboardPanel from './components/KeyboardPanel';
 import { buildScoreTimeline, measureTime, measureAt } from './lib/tutorial';
 import { sourceToScore, GRID_CHOICES, DEFAULT_GRID } from './lib/midiToScore';
 import { scoreToMidi, MUTE_CHANNEL } from './lib/midiExport';
+import { clearRange, deleteRange, beatSpanAt, nextBeatAfter, tieStartAt } from './lib/scoreEdit';
 import {
   getAudioCtx, getOutputLatency, resumeAudioCtx, createBus, stopBus,
   playTone, playPercussiveMute, playMetronomeClick, releaseVoice,
@@ -328,6 +329,8 @@ export default function TabEditor() {
   const [isDebugMode, setIsDebugMode] = useState(false); // 박자 시각화 토글
   
   const [cursor, setCursor] = useState({ mIndex: 0, time: 0 });
+  // 입력 모드의 구간 선택: 시작한 열(rangeAnchor)부터 커서가 있는 열까지. null이면 선택 없음
+  const [rangeAnchor, setRangeAnchor] = useState(null);
   const [durIdx, setDurIdx] = useState(2); 
   const [isDotted, setIsDotted] = useState(false);
   const [status, setStatus] = useState(null); // 상태 줄 메시지 { text, isError }
@@ -424,6 +427,30 @@ export default function TabEditor() {
   const currentStep = DURATION_STEPS[durIdx] * (isDotted ? 1.5 : 1);
   // 커서가 있는 마디의 박자표 (툴바 표시용)
   const cursorTimeSig = timeSigAt(score, cursor.mIndex);
+
+  // 입력 모드 구간 선택 [start, end) 절대 tick: 시작한 열과 커서가 있는 열을 모두 포함
+  const inputRange = useMemo(() => {
+    if (!rangeAnchor || editorMode !== 'INPUT') return null;
+    const a = toAbs(score, rangeAnchor.mIndex, rangeAnchor.time);
+    const h = toAbs(score, cursor.mIndex, cursor.time);
+    return { start: Math.min(a, h), end: Math.max(a, h) + currentStep };
+  }, [rangeAnchor, editorMode, score, cursor, currentStep]);
+
+  // 악보 클릭: 커서 옮기기. Shift+클릭은 커서(또는 선택 시작 열)에서 그 자리까지 구간 선택
+  const handlePickPosition = (pos, { shift } = {}) => {
+    if (shift && editorMode === 'INPUT') {
+      if (!rangeAnchor) setRangeAnchor(cursor);
+      setCursor(pos);
+      return;
+    }
+    setRangeAnchor(null);
+    setCursor(pos);
+  };
+  // 악보 끌기: 누른 열부터 끈 열까지 구간 선택
+  const handleDragRange = (anchor, head) => {
+    setRangeAnchor(anchor);
+    setCursor(head);
+  };
 
   // JSON 파일로 내보내기
   const handleExportJSON = () => {
@@ -609,6 +636,7 @@ export default function TabEditor() {
   // 모드 전환 (단축키와 도구 줄 버튼이 같이 씀). 선택 모드로 들어가면 커서에서 가장 가까운 노트를 선택
   const changeMode = (next) => {
     if (next === editorMode) return;
+    setRangeAnchor(null);
     if (next === 'SELECT') {
       const allNotes = collectAllNotes(score);
       if (allNotes.length > 0) {
@@ -1010,6 +1038,7 @@ export default function TabEditor() {
 
     // 한 음도 못 넣었으면 아무것도 바꾸지 않음
     if (added === 0) return;
+    setRangeAnchor(null);
 
     // 노트가 하나도 안 들어간 비트는 제거
     segBeats.forEach(({ measure, beat }) => {
@@ -1528,6 +1557,20 @@ export default function TabEditor() {
     // 그 밖의 Ctrl 조합은 여기서 끝 (Ctrl + - / = 는 브라우저 확대·축소로 남겨 둠)
     if (mod) return;
 
+    // Shift + ← →: 구간 선택을 한 열씩 늘리고 줄임 (처음 누르면 지금 커서 열에서 시작)
+    if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      if (!rangeAnchor) setRangeAnchor(cursor);
+      if (e.key === 'ArrowRight') {
+        const next = moveCursor(score, cursor, currentStep);
+        setScore(prev => (next.mIndex >= prev.length ? ensureMeasures(cloneScore(prev), next.mIndex) : prev));
+        setCursor(next);
+      } else {
+        setCursor(moveCursor(score, cursor, -currentStep));
+      }
+      return;
+    }
+    if (e.key === 'Escape') { setRangeAnchor(null); return; }
+
     if (PIANO_MAP[key] !== undefined && !e.repeat) {
       // 녹음 모드일 때 첫 건반을 누른 순간의 "정확한 시간"을 측정하여 퀀타이즈(스냅)
       if (playbackState === 'RECORDING' && chordAccumulatorRef.current.size === 0) {
@@ -1558,25 +1601,37 @@ export default function TabEditor() {
     if (key === '=' || e.key === 'ArrowUp') setDurIdx(p => Math.min(DURATION_STEPS.length - 1, p + 1));
     if (key === '\\') setIsDotted(p => !p);
 
+    // Backspace: 음만 지우고 자리는 남김. Delete: 지운 만큼 뒤의 음을 앞으로 당김
+    //   구간 선택이 있으면 그 구간, 없으면 커서 자리 (Backspace는 그 음, 붙임줄이면 묶음 전체.
+    //   Delete는 그 음의 길이만큼, 빈자리면 다음 음 전까지 최대 한 열만큼)
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      setScore(prev => {
-        const newScore = cloneScore(prev);
-        const measure = newScore[cursor.mIndex];
-        if (!measure) return newScore;
-
-        const beatIndex = measure.beats.findIndex(b => b.time === cursor.time);
-        if (beatIndex !== -1) {
-          const targetTieId = measure.beats[beatIndex].tieId;
-          measure.beats.splice(beatIndex, 1); 
-          if (targetTieId) {
-            newScore.forEach(m => { m.beats = m.beats.filter(b => b.tieId !== targetTieId); });
-          }
-        }
-        return newScore;
-      });
+      e.preventDefault();
+      const c = toAbs(score, cursor.mIndex, cursor.time);
+      let start;
+      let end;
+      if (inputRange) {
+        ({ start, end } = inputRange);
+      } else if (e.key === 'Backspace') {
+        start = tieStartAt(score, c);
+        end = start + 1;
+      } else {
+        start = c;
+        end = c + (beatSpanAt(score, c) || Math.min(currentStep, nextBeatAfter(score, c) - c));
+      }
+      const next = e.key === 'Delete' ? deleteRange(score, start, end) : clearRange(score, start, end);
+      setScore(next);
+      setRangeAnchor(null);
+      if (inputRange) {
+        setCursor(fromAbs(next, start));
+        showStatus(e.key === 'Delete'
+          ? `선택한 ${formatBeats(end - start)}박을 지우고 뒤의 음을 앞으로 당겼습니다.`
+          : `선택한 ${formatBeats(end - start)}박의 음을 지웠습니다 (자리는 그대로).`);
+      }
+      return;
     }
 
     if (e.key === 'ArrowRight') {
+      setRangeAnchor(null);
       const next = moveCursor(score, cursor, currentStep);
       // 커서가 악보 끝을 넘어가면 마디를 새로 만듦 (마지막 마디의 박자표를 이어받음)
       setScore(prev => (next.mIndex >= prev.length ? ensureMeasures(cloneScore(prev), next.mIndex) : prev));
@@ -1584,9 +1639,10 @@ export default function TabEditor() {
     }
 
     if (e.key === 'ArrowLeft') {
+      setRangeAnchor(null);
       setCursor(moveCursor(score, cursor, -currentStep));
     }
-  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isTutorialView, handlePlayTutorial, isPiano]);
+  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, inputRange]);
 
   const handleKeyUp = useCallback((e) => {
     const key = e.key.toLowerCase();
@@ -1858,7 +1914,9 @@ export default function TabEditor() {
             selectedNotes={selectedNotes}
             step={currentStep}
             clickable={editorMode === 'INPUT'}
-            onPickPosition={setCursor}
+            range={inputRange}
+            onPickPosition={handlePickPosition}
+            onDragRange={handleDragRange}
             engravingRef={engravingRef}
             lineElsRef={lineElsRef}
           />
@@ -1902,6 +1960,7 @@ export default function TabEditor() {
             </span>
           )}
           <span className="status-cell">위치 <b>{cursor.mIndex + 1}마디 {cursorBeat}박</b></span>
+          {inputRange && <span className="status-cell range-cell">선택 <b>{formatBeats(inputRange.end - inputRange.start)}박</b></span>}
           </>)}
           <span className={`status-message${status && status.isError ? ' error' : ''}`} role="status" aria-live="polite">
             {status ? status.text : ''}
@@ -1933,8 +1992,10 @@ export default function TabEditor() {
               <tr><td><kbd>\</kbd></td><td>점음표 켜기/끄기</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>입력 옥타브 내리기/올리기 (아랫줄 Z가 C1~C6). 건반 위 바를 클릭하거나 끌어도 됨</td></tr>
               <tr><td>화면 건반 클릭</td><td>그 음을 입력. <kbd>Ctrl</kbd>+클릭은 커서를 그대로 두고 음만 더함 (화음)</td></tr>
-              <tr><td><kbd>←</kbd> <kbd>→</kbd>, 클릭</td><td>커서 이동</td></tr>
-              <tr><td><kbd>Del</kbd> <kbd>Backspace</kbd></td><td>커서 위치의 노트 지우기</td></tr>
+              <tr><td><kbd>←</kbd> <kbd>→</kbd>, 클릭</td><td>커서 이동 (선택 구간은 풀림)</td></tr>
+              <tr><td><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd>, 끌기, <kbd>Shift</kbd>+클릭</td><td>구간 선택 (한 열 = 입력 길이 한 칸). <kbd>Esc</kbd>로 풀기</td></tr>
+              <tr><td><kbd>Backspace</kbd></td><td>음만 지우고 자리는 그대로 (선택 구간이 있으면 그 구간)</td></tr>
+              <tr><td><kbd>Del</kbd></td><td>지우고 뒤의 음을 그만큼 앞으로 당김 (선택 구간이 없으면 커서 자리 음의 길이만큼)</td></tr>
             </tbody></table>
 
             <h3>선택 모드 (<kbd>`</kbd>로 들어가고 나옴)</h3>
