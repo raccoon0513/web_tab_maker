@@ -65,7 +65,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `grand.test.cjs` | 큰보표, 나눔 음 |
 | `instrument.ui.test.cjs` | 기타/피아노 전환, 빨간 음 |
 | `blocked.test.cjs` | 막힌 입력은 커서 그대로 |
-| `keyboard.test.cjs` | 옥타브(Shift+←→, 바 클릭·끌기), 화면 건반 클릭, 길이 버튼 |
+| `keyboard.test.cjs` | 옥타브(Ctrl+←→, 바 클릭·끌기), Ctrl+건반 키는 입력 안 됨, 화면 건반 클릭, 길이 버튼 |
 | `tutorial.ui.test.cjs` | 튜토 화면, 재생/멈춤, 휠, 커서 연동 |
 | `midi.ui.test.cjs`, `convert.ui.test.cjs` | MIDI 가져오기, 원곡 패널, 피아노 악보로 변환 |
 | `midiexport.ui.test.cjs` | MIDI 내보내기 버튼 → 그 파일 가져오기 → 기타 악보로 변환하면 TAB 그대로 |

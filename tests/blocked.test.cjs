@@ -19,7 +19,7 @@ const assert = require('assert');
   assert.equal(await pos(), '위치 1마디 1박'); assert.equal(await saved(), before);
   // 화음 중 일부만 들어가면 커서 이동: 2박에서 E2 아래 + 정상 음
   await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('Shift+ArrowLeft'); // 옥타브 C2로
+  await page.keyboard.press('Control+ArrowLeft'); // 옥타브 C2로
   await page.keyboard.down('z'); await page.keyboard.down('/'); await page.keyboard.up('z'); await page.keyboard.up('/'); await page.waitForTimeout(80);
   const d = JSON.parse(await saved()).measures[0].beats.find(x => x.time === 48);
   assert.deepEqual(d.notes.map(n => n.pitch), [52], 'only playable note added');

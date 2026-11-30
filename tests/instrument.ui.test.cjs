@@ -13,7 +13,7 @@ const assert = require('assert');
 
   // 기타: C2 입력 막힘
   await page.click('body', { position: { x: 5, y: 5 } });
-  await page.keyboard.press('Shift+ArrowLeft'); await page.keyboard.press('z'); await page.waitForTimeout(80);
+  await page.keyboard.press('Control+ArrowLeft'); await page.keyboard.press('z'); await page.waitForTimeout(80);
   assert.ok(/E2/.test(await status()), 'guitar blocks below E2');
   assert.equal((await notesAt(0, 0)).length, 0);
   assert.ok(/위치\s*1마디 1박/.test(await page.textContent('.statusbar')), 'blocked input keeps cursor');
@@ -27,7 +27,7 @@ const assert = require('assert');
   // C2 입력 됨 (줄 없음)
   await page.keyboard.press('z'); await page.waitForTimeout(80);
   assert.deepEqual(await notesAt(0, 0), [{ pitch: 36 }]);
-  await page.keyboard.press('Shift+ArrowRight'); // 옥타브 C3로 되돌림
+  await page.keyboard.press('Control+ArrowRight'); // 옥타브 C3로 되돌림
   // 7음 화음 (동시에 누름)
   for (const k of ['z', 'c', 'b', ',', '/', 'w', 'r']) await page.keyboard.down(k);
   for (const k of ['z', 'c', 'b', ',', '/', 'w', 'r']) await page.keyboard.up(k);

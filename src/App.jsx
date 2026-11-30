@@ -89,7 +89,7 @@ const MODES = [
   { id: 'SYMBOL', label: '기호', key: ']' },
 ];
 const MODE_HINTS = {
-  INPUT: '건반으로 음 입력, Shift+←→ 옥타브',
+  INPUT: '건반으로 음 입력, Ctrl+←→ 옥타브',
   SELECT: '↑↓ 음정, Ctrl+↑↓ 줄 이동, -/= 길이',
   SYMBOL: '1~6 해당 줄에 뮤트(X)',
 };
@@ -1005,7 +1005,7 @@ export default function TabEditor() {
       }
     });
 
-    if (outOfRange) showStatus(isPiano ? "피아노 건반(A0~C8) 범위를 벗어나는 음입니다." : "기타(E2~E6) 범위를 벗어나는 음입니다. Shift+←→로 옥타브를 옮겨 보세요.", true);
+    if (outOfRange) showStatus(isPiano ? "피아노 건반(A0~C8) 범위를 벗어나는 음입니다." : "기타(E2~E6) 범위를 벗어나는 음입니다. Ctrl+←→로 옥타브를 옮겨 보세요.", true);
     else if (collisionOccurred) showStatus("빈 줄이 없어서 입력하지 못했습니다.", true);
 
     // 한 음도 못 넣었으면 아무것도 바꾸지 않음
@@ -1515,13 +1515,18 @@ export default function TabEditor() {
     // 화면 스크롤 방지
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
 
-    // Shift + ← →: 입력 옥타브 옮기기
-    if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    // Ctrl(맥은 Cmd)을 누르고 있으면 명령 키: 건반 입력으로 쓰지 않음 (Ctrl+C의 C가 E3로 들어가지 않게)
+    const mod = e.ctrlKey || e.metaKey;
+
+    // Ctrl + ← →: 입력 옥타브 옮기기
+    if (mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       const next = Math.min(MAX_OCTAVE, Math.max(MIN_OCTAVE, octave + (e.key === 'ArrowRight' ? 1 : -1)));
       if (next !== octave) setOctave(next);
       else showStatus(`옥타브는 C${MIN_OCTAVE} ~ C${MAX_OCTAVE} 사이에서 바꿀 수 있습니다.`, true);
       return;
     }
+    // 그 밖의 Ctrl 조합은 여기서 끝 (Ctrl + - / = 는 브라우저 확대·축소로 남겨 둠)
+    if (mod) return;
 
     if (PIANO_MAP[key] !== undefined && !e.repeat) {
       // 녹음 모드일 때 첫 건반을 누른 순간의 "정확한 시간"을 측정하여 퀀타이즈(스냅)
@@ -1875,7 +1880,7 @@ export default function TabEditor() {
           ) : (<>
           <span className="status-cell">모드 <b>{MODES.find(m => m.id === editorMode).label}</b></span>
           <span className="status-cell">{MODE_HINTS[editorMode]}</span>
-          {editorMode === 'INPUT' && <span className="status-cell">옥타브 <b>C{octave}</b> <kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd></span>}
+          {editorMode === 'INPUT' && <span className="status-cell">옥타브 <b>C{octave}</b> <kbd>Ctrl</kbd>+<kbd>←</kbd><kbd>→</kbd></span>}
           {/* 입력 길이: 음표 그림으로 지금 길이를 보여줌 (단축키 - = \ 와 같은 상태) */}
           {editorMode === 'INPUT' && (
             <span className="status-cell length-cell">
@@ -1926,7 +1931,7 @@ export default function TabEditor() {
               <tr><td><kbd>Q</kbd> ~ <kbd>P</kbd></td><td>위쪽 건반 (C4부터)</td></tr>
               <tr><td><kbd>-</kbd> <kbd>=</kbd> 또는 <kbd>↓</kbd> <kbd>↑</kbd></td><td>입력 길이 바꾸기 (툴바 음표 버튼으로도)</td></tr>
               <tr><td><kbd>\</kbd></td><td>점음표 켜기/끄기</td></tr>
-              <tr><td><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>입력 옥타브 내리기/올리기 (아랫줄 Z가 C1~C6). 건반 위 바를 클릭하거나 끌어도 됨</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>입력 옥타브 내리기/올리기 (아랫줄 Z가 C1~C6). 건반 위 바를 클릭하거나 끌어도 됨</td></tr>
               <tr><td>화면 건반 클릭</td><td>그 음을 입력. <kbd>Ctrl</kbd>+클릭은 커서를 그대로 두고 음만 더함 (화음)</td></tr>
               <tr><td><kbd>←</kbd> <kbd>→</kbd>, 클릭</td><td>커서 이동</td></tr>
               <tr><td><kbd>Del</kbd> <kbd>Backspace</kbd></td><td>커서 위치의 노트 지우기</td></tr>

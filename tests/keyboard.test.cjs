@@ -23,13 +23,13 @@ const assert = require('assert');
   let d0 = await saved(); assert.deepEqual(d0.measures[0].beats[0].notes.map(n => n.pitch), [64], 'same pitch once');
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Delete');
   await page.click('body', { position: { x: 5, y: 5 } });
-  // Shift+→ 두 번 → C5, 상태 줄, 저장
-  await page.keyboard.press('Shift+ArrowRight'); await page.keyboard.press('Shift+ArrowRight');
+  // Ctrl+→ 두 번 → C5, 상태 줄, 저장
+  await page.keyboard.press('Control+ArrowRight'); await page.keyboard.press('Control+ArrowRight');
   assert.equal(await octaveNow(), '5'); assert.ok((await page.textContent('.statusbar')).includes('옥타브 C5'));
   assert.equal(await page.evaluate(() => localStorage.getItem('tabEditorOctave')), '5');
-  assert.equal(await pos(), '위치 1마디 1박', 'Shift+→ does not move cursor');
+  assert.equal(await pos(), '위치 1마디 1박', 'Ctrl+→ does not move cursor');
   // 끝: C6 다음은 막힘
-  await page.keyboard.press('Shift+ArrowRight'); await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Control+ArrowRight'); await page.keyboard.press('Control+ArrowRight');
   assert.equal(await octaveNow(), '6'); assert.ok(/C1 ~ C6/.test(await page.textContent('.status-message')));
   // 바 클릭: C2 위치 → 2
   const bar = await page.locator('.octave-bar').boundingBox();
@@ -40,7 +40,14 @@ const assert = require('assert');
   const c4x = await page.evaluate(() => { const t = [...document.querySelectorAll('.octave-tick')].find(e => e.textContent === 'C4'); return t.getBoundingClientRect().x + 8; });
   await page.mouse.move(c2x, bar.y + 10); await page.mouse.down(); await page.mouse.move(c4x, bar.y + 10, { steps: 5 }); await page.mouse.up();
   assert.equal(await octaveNow(), '4');
-  await page.keyboard.press('Shift+ArrowLeft'); assert.equal(await octaveNow(), '3');
+  await page.keyboard.press('Control+ArrowLeft'); assert.equal(await octaveNow(), '3');
+  // Ctrl을 누르고 건반 키(Z, C, V, D)를 눌러도 음이 들어가지 않음. Ctrl + - 도 입력 길이를 바꾸지 않음 (브라우저 확대·축소용)
+  const beforeCtrl = JSON.stringify(await saved());
+  for (const k of ['z', 'c', 'v', 'd']) await page.keyboard.press(`Control+${k}`);
+  await page.waitForTimeout(80);
+  assert.equal(JSON.stringify(await saved()), beforeCtrl, 'Ctrl+letter does not insert');
+  assert.equal(await pos(), '위치 1마디 1박', 'Ctrl+letter does not move cursor');
+  assert.equal(await page.locator('.piano-keys .down').count(), 0, 'no key shown pressed');
 
   // 화면 건반 클릭: C3 입력 → 커서 전진
   await page.click('.white-key[aria-label="C3"]'); await page.waitForTimeout(80);

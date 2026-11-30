@@ -1,7 +1,7 @@
 // 입력 모드 아래쪽 건반 패널 (Cubase의 가상 키보드처럼)
 //
 //   [옥타브 바]  피아노 88건반 전체(A0~C8). 지금 칠 수 있는 범위를 밝게.
-//                클릭하거나 끌면 그 옥타브로 이동 (Shift+←/→와 같은 일)
+//                클릭하거나 끌면 그 옥타브로 이동 (Ctrl+←/→와 같은 일)
 //   [건반 한 줄] 컴퓨터 키보드로 칠 수 있는 범위(아랫줄 Z의 C ~ 윗줄 P의 E) 전체.
 //                C 건반에는 옥타브 이름(C3, C4…). 어느 컴퓨터 키인지는 표시하지 않음
 //                (같은 음을 내는 키, 예를 들어 / 와 E는 같은 건반이 눌림)
@@ -80,7 +80,7 @@ export default function KeyboardPanel({
         aria-valuemax={maxOctave}
         aria-valuenow={octave}
         aria-valuetext={`C${octave}부터`}
-        title="클릭하거나 끌어서 옥타브 바꾸기 (Shift+← →)"
+        title="클릭하거나 끌어서 옥타브 바꾸기 (Ctrl+← →)"
       >
         {/* 기타로 칠 수 없는 범위는 흐리게 */}
         {usableRange && (
