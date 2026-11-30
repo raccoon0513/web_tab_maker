@@ -34,3 +34,6 @@ Thumbs.db
 planning.md
 # Claude가 만든 테스트 파일·스크린샷
 Claude outputs/
+
+# 테스트 실행 결과 (빌드, 스크린샷)
+tests/output/

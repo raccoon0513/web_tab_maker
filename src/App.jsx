@@ -10,6 +10,7 @@ import PianoRoll from './components/PianoRoll';
 import KeyboardPanel from './components/KeyboardPanel';
 import { buildScoreTimeline, measureTime, measureAt } from './lib/tutorial';
 import { sourceToScore, GRID_CHOICES, DEFAULT_GRID } from './lib/midiToScore';
+import { scoreToMidi, MUTE_CHANNEL } from './lib/midiExport';
 import {
   getAudioCtx, getOutputLatency, resumeAudioCtx, createBus, stopBus,
   playTone, playPercussiveMute, playMetronomeClick, releaseVoice,
@@ -209,6 +210,12 @@ const Knob = ({ label, value, min, max, defaultValue, onChange, title }) => {
 // 변환할 트랙 기본값: 드럼을 뺀 전부
 const defaultConvertTracks = (source) => (source ? source.tracks.filter(t => !t.isDrum).map(t => t.id) : []);
 
+// 줄 정보 트랙의 채널 목록: [1,2,3,4,5,6,7] → '1~7', [1,3,7] → '1, 3, 7'
+const formatChannels = (chs) => {
+  const contiguous = chs.every((c, i) => i === 0 || c === chs[i - 1] + 1);
+  return contiguous && chs.length > 2 ? `${chs[0]}~${chs.at(-1)}` : chs.join(', ');
+};
+
 const SourcePanel = ({ source, onClear, convertTrackIds, onToggleTrack, grid, onGridChange, onConvert }) => {
   const firstTempo = source.tempos[0].bpm;
   const firstSig = source.timeSignatures[0];
@@ -229,8 +236,10 @@ const SourcePanel = ({ source, onClear, convertTrackIds, onToggleTrack, grid, on
             {GRID_CHOICES.map(g => <option key={g.id} value={g.id}>{g.label}</option>)}
           </select>
         </label>
-        <button className="tool-button source-convert" onClick={onConvert} disabled={convertTrackIds.length === 0}
+        <button className="tool-button source-convert" onClick={() => onConvert('piano')} disabled={convertTrackIds.length === 0}
           title="체크한 트랙을 합쳐 피아노 악보로 만듦 (지금 악보를 덮어씀)">피아노 악보로 변환</button>
+        <button className="tool-button source-convert" onClick={() => onConvert('guitar')} disabled={convertTrackIds.length === 0}
+          title="체크한 트랙을 합쳐 기타 악보로 만듦. 줄 정보가 있는 음은 그 줄 그대로, 없는 음은 자동 배치 (지금 악보를 덮어씀)">기타 악보로 변환</button>
         <button className="tool-button" onClick={onClear}>원곡 지우기</button>
       </div>
       <table className="source-tracks">
@@ -249,7 +258,9 @@ const SourcePanel = ({ source, onClear, convertTrackIds, onToggleTrack, grid, on
                 </td>
                 <td>{track.name}</td>
                 <td>{track.isDrum ? '드럼' : track.instrument}</td>
-                <td className="num">{track.channel}</td>
+                <td className="num" title={track.hasStrings ? `줄마다 채널: 1~6 = 1~6번 줄, ${MUTE_CHANNEL} = 뮤트` : undefined}>
+                  {track.hasStrings ? formatChannels(track.channels) : track.channel}
+                </td>
                 <td className="num">{sum.noteCount}</td>
                 <td>{track.isDrum ? '타악기' : `${pitchName(sum.lowest)} ~ ${pitchName(sum.highest)}`}</td>
                 <td className={`num${overGuitar ? ' over' : ''}`}
@@ -424,6 +435,26 @@ export default function TabEditor() {
     showStatus("악보를 파일로 저장했습니다.");
   };
 
+  // MIDI 파일로 내보내기. 기타는 줄마다 채널 (midiExport.js), 피아노는 채널 1
+  const handleExportMidi = () => {
+    const bytes = scoreToMidi(score, bpm, instrument);
+    if (!bytes) {
+      showStatus("내보낼 음이 없습니다.", true);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/midi' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = "guitar_tab_score.mid";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showStatus(instrument === 'piano'
+      ? "MIDI 파일로 내보냈습니다."
+      : `MIDI 파일로 내보냈습니다. 기타 줄은 채널 1~6, 뮤트는 채널 ${MUTE_CHANNEL}에 담았습니다 (이 사이트에서 다시 가져와 '기타 악보로 변환'하면 TAB 그대로).`);
+  };
+
   // JSON 파일 불러오기
   const handleImportJSON = (e) => {
     const file = e.target.files[0];
@@ -493,20 +524,33 @@ export default function TabEditor() {
   useEffect(() => { setConvertTrackIds(defaultConvertTracks(source)); }, [source]);
   const toggleConvertTrack = (id) => setConvertTrackIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
 
-  const handleConvertSource = () => {
+  // target: 'piano' | 'guitar'. 기타는 줄 정보가 있는 음은 그대로, 없는 음은 assignStrings로 자동 배치
+  const handleConvertSource = (target) => {
     if (!source || convertTrackIds.length === 0) return;
+    const label = target === 'guitar' ? '기타' : '피아노';
     const hasContent = score.some(m => m.beats.length > 0);
-    if (hasContent && !window.confirm("지금 악보를 원곡에서 만든 피아노 악보로 바꿀까요? 지금 악보는 사라집니다.")) return;
+    if (hasContent && !window.confirm(`지금 악보를 원곡에서 만든 ${label} 악보로 바꿀까요? 지금 악보는 사라집니다.`)) return;
     if (playbackState !== 'STOPPED') handleStop();
-    const result = sourceToScore(source, { trackIds: convertTrackIds, grid: convertGrid });
-    setScore(result.measures);
+    const result = sourceToScore(source, { trackIds: convertTrackIds, grid: convertGrid, instrument: target });
+    let unplaced = 0;
+    if (target === 'guitar') {
+      const placed = assignStrings(result.measures);
+      setScore(placed.measures);
+      unplaced = placed.unplaced;
+    } else {
+      setScore(result.measures);
+      if (editorMode === 'SYMBOL') setEditorMode('INPUT'); // 피아노에는 기호(뮤트) 모드가 없음
+    }
     setBpm(result.bpm);
-    setInstrument('piano');
+    setInstrument(target);
     setSelectedNotes([]);
     setCursor({ mIndex: 0, time: 0 });
-    showStatus(`피아노 악보로 변환했습니다: 음 ${result.noteCount}개, ${result.measures.length}마디, BPM ${result.bpm}`
-      + (result.tempoChanges > 0 ? `. 곡 중간의 템포 변화 ${result.tempoChanges}번은 반영되지 않았습니다 (악보는 BPM 하나).` : ''),
-      result.tempoChanges > 0);
+    const warnings = [];
+    if (unplaced > 0) warnings.push(`기타로 칠 수 없는 음 ${unplaced}개는 빨간색으로 표시했습니다`);
+    if (result.tempoChanges > 0) warnings.push(`곡 중간의 템포 변화 ${result.tempoChanges}번은 반영되지 않았습니다 (악보는 BPM 하나)`);
+    showStatus(`${label} 악보로 변환했습니다: 음 ${result.noteCount}개, ${result.measures.length}마디, BPM ${result.bpm}`
+      + warnings.map(w => `. ${w}`).join('') + (warnings.length ? '.' : ''),
+      warnings.length > 0);
   };
 
   const handleClearSource = () => {
@@ -1760,6 +1804,10 @@ export default function TabEditor() {
             <IconMidi />MIDI 가져오기
             <input type="file" accept=".mid,.midi,audio/midi,audio/x-midi" style={{ display: 'none' }} onChange={handleImportMidi} />
           </label>
+          <button className="tool-button" onClick={handleExportMidi}
+            title="악보를 MIDI 파일로 내보내기. 기타는 줄마다 채널을 나눠 담아, 이 사이트로 다시 가져오면 TAB 그대로">
+            <IconMidi />MIDI 내보내기
+          </button>
           <button className="tool-button" onClick={handleExportJSON} title="악보를 파일(JSON)로 저장"><IconSave /></button>
           <button className="tool-button" onClick={handleResetScore} title="새 악보 (지금 악보를 지우고 새로 시작)"><IconNew /></button>
         </div>
@@ -1911,7 +1959,9 @@ export default function TabEditor() {
 
             <h3>파일</h3>
             <table><tbody>
-              <tr><td>MIDI 가져오기</td><td>MIDI 파일의 음을 전부 원곡으로 보관 (기타 악보는 그대로)</td></tr>
+              <tr><td>MIDI 가져오기</td><td>MIDI 파일의 음을 전부 원곡으로 보관 (기타 악보는 그대로). 줄마다 채널을 나눈 기타 MIDI(이 사이트가 내보낸 파일, MIDI 기타 녹음)는 "기타 (줄 정보)" 트랙 하나로 묶음</td></tr>
+              <tr><td>피아노 / 기타 악보로 변환</td><td>원곡 패널에서 체크한 트랙을 악보로. 기타는 줄 정보가 있는 음은 그 줄 그대로, 없는 음은 자동 배치 (칠 수 없으면 빨간색)</td></tr>
+              <tr><td>MIDI 내보내기</td><td>악보를 MIDI 파일로. 기타는 채널 1~6 = 1~6번 줄(줄 없는 음은 채널 1), 채널 7 = 뮤트. 다른 프로그램에서는 줄마다 트랙으로 보임</td></tr>
               <tr><td>열기 / 저장</td><td>기타 악보와 원곡을 JSON 파일 하나로</td></tr>
             </tbody></table>
 

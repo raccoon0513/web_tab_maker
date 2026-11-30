@@ -16,7 +16,7 @@
          #toolbar-instrument     기타 / 피아노
          #toolbar-view           오선보·둘 다·TAB·튜토, 높은음/큰보표, 나눔
          #toolbar-tone           삼각파/기타음, 음색 슬라이더(.tone-slider)
-         #toolbar-file           열기, MIDI 가져오기, 저장, 새 악보
+         #toolbar-file           열기, MIDI 가져오기, MIDI 내보내기, 저장, 새 악보
          #toolbar-display        밝은/어두운 화면, 단축키 안내
        .tool-button            아이콘·글자 버튼
        .toggle-group           붙어 있는 토글 버튼 묶음 (눌린 버튼 = aria-pressed)
@@ -25,6 +25,7 @@
      .workspace              가운데 회색 작업 영역
        .main-column            원곡 패널 + 악보를 세로로 묶음
          .source-panel           원곡(MIDI) 패널: .source-head 위 줄, .source-tracks 트랙 표
+                                 (.source-convert = 피아노 / 기타 악보로 변환 버튼)
          .cache-warning          저장 공간 부족 경고
          .score-paper            악보 종이
            .score-line             악보 한 줄 (.vf-layer = VexFlow 그림, .score-overlay = 커서·선택 표시)

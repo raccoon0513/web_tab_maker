@@ -1,0 +1,98 @@
+# 테스트
+
+앱을 실제 배포와 같은 방식(vite 빌드)으로 띄워 놓고, 크롬을 자동으로 조작해서 기능이 맞게 동작하는지 확인합니다.
+계산만 하는 부분(데이터 형식, 변환, 튜토 계산)은 브라우저 없이 Node로 바로 확인합니다.
+
+## 처음 한 번 준비
+
+```
+npm install -D playwright
+npx playwright install chromium
+```
+
+첫 줄은 크롬 자동 조작 도구(Playwright)를 설치하고, 둘째 줄은 그 도구가 쓰는 크롬을 내려받습니다.
+
+## 실행
+
+```
+npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 25개 → 요약)
+npm test -- keyboard grand   # 이름에 keyboard 또는 grand가 들어간 것만
+npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드를 안 고쳤을 때)
+```
+
+- 빌드 결과는 `tests/output/dist`에 만들어서 배포용 `dist` 폴더는 건드리지 않습니다.
+- 미리보기 서버는 `http://localhost:4174/web_tab_maker/`에 뜹니다. 그 포트를 다른 프로그램이 쓰고 있으면 실패합니다.
+- 실패한 테스트는 출력 끝부분을 보여주고, 종료 코드 1로 끝납니다.
+- 스크린샷과 저장 파일은 `tests/output/`에 남습니다. git에는 올라가지 않습니다.
+
+## 파일 구조
+
+| 위치 | 내용 |
+|---|---|
+| `*.test.mjs` | 계산 테스트 (Node, 브라우저 없음) |
+| `*.test.cjs` | 화면 테스트 (Playwright로 크롬 조작) |
+| `run-all.mjs` | 한 번에 돌리는 스크립트 (`npm test`) |
+| `fixtures/` | 테스트용 MIDI 파일 |
+| `support/env.cjs` | 화면 테스트 공통 설정: `BASE_URL`, `fixture(이름)`, `output(이름)` |
+| `support/register-midi-shim.mjs` 외 2개 | Node에서 `@tonejs/midi`를 읽게 해 주는 연결 장치 (이름에 midi가 들어간 계산 테스트에 붙임) |
+| `output/` | 실행 결과 (빌드, 스크린샷) |
+
+## 무엇을 확인하나
+
+**계산 테스트 (`.mjs`)**
+
+| 파일 | 확인 내용 |
+|---|---|
+| `model.test.mjs` | 데이터 형식, 옛 형식(v1·v2) 변환, 시간 계산, 기타 줄·프렛 계산 |
+| `instrument.test.mjs` | 악기 저장, 피아노 → 기타 줄 자동 배치, 칠 수 없는 음 |
+| `midi.test.mjs` | MIDI 파일 읽기 (`fixtures/test_song.mid`, `broken.mid`를 새로 만들어 씀) |
+| `midiToScore.test.mjs` | MIDI → 피아노 악보 변환 (격자, 붙임줄, sustain, 박자 변화) |
+| `midiExport.test.mjs` | MIDI 내보내기(줄마다 채널) → 다시 읽기 → 기타/피아노 악보: 줄·뮤트·붙임줄·박자 유지, 보통 MIDI를 줄 정보로 오해하지 않음 |
+| `tutorial.test.mjs` | 튜토 타임라인, 건반 배치 |
+
+**화면 테스트 (`.cjs`)**
+
+| 파일 | 확인 내용 |
+|---|---|
+| `ui.test.cjs` | 기본 입력, 저장, 불러오기 |
+| `play.test.cjs`, `strum.test.cjs` | 재생, 진행 바, 화음 긁기 순서 |
+| `knob.test.cjs`, `slider.test.cjs` | EQ 노브, 음색 슬라이더 |
+| `step2.test.cjs`, `v3.test.cjs` | 선택 모드 편집 (음 옮기기, 길이, 삭제) |
+| `theme.test.cjs` | 밝은/어두운 화면, 모드, 단축키 안내 |
+| `wrap.test.cjs` | 창 폭에 따른 툴바 두 줄 배치 |
+| `viewmode.test.cjs` | 오선보/둘 다/TAB 전환, 클릭, 진행 바, 큰 악보 편집 속도 |
+| `grand.test.cjs` | 큰보표, 나눔 음 |
+| `instrument.ui.test.cjs` | 기타/피아노 전환, 빨간 음 |
+| `blocked.test.cjs` | 막힌 입력은 커서 그대로 |
+| `keyboard.test.cjs` | 옥타브(Shift+←→, 바 클릭·끌기), 화면 건반 클릭, 길이 버튼 |
+| `tutorial.ui.test.cjs` | 튜토 화면, 재생/멈춤, 휠, 커서 연동 |
+| `midi.ui.test.cjs`, `convert.ui.test.cjs` | MIDI 가져오기, 원곡 패널, 피아노 악보로 변환 |
+| `midiexport.ui.test.cjs` | MIDI 내보내기 버튼 → 그 파일 가져오기 → 기타 악보로 변환하면 TAB 그대로 |
+| `unread.test.cjs` | 읽을 수 없는 저장 데이터 백업 |
+
+## 새 테스트 쓰기
+
+화면 테스트는 이 틀로 시작하면 됩니다. 파일 이름이 `.test.cjs`로 끝나면 `npm test`가 알아서 찾습니다.
+
+```js
+const { BASE_URL, fixture, output } = require('./support/env.cjs');
+const { chromium } = require('playwright');
+const assert = require('assert');
+
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(BASE_URL);
+  await page.evaluate(() => localStorage.clear());   // 깨끗한 상태에서 시작
+  await page.reload();
+
+  // ... 조작하고 assert로 확인 ...
+
+  await page.screenshot({ path: output('my_shot.png') });
+  console.log('my tests passed');
+  await browser.close();
+})().catch((e) => { console.log('FAIL', e.message); process.exit(1); });
+```
+
+- 앱의 상태는 브라우저 저장소(`localStorage`)의 `tabEditorScore` 등에 있어서, 테스트에서 직접 넣고 읽을 수 있습니다.
+- 버튼은 화면 글자(`button:text-is("입력")`)나 `aria-label`로 찾는 게 가장 튼튼합니다. 클래스 이름은 `src/index.css` 맨 위 목차를 참고하세요.
