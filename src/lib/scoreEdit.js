@@ -175,6 +175,10 @@ export const pasteAt = (measures, at, clip, { isPiano = false, tuning = STANDARD
   return layout(measures, items.sort((a, b) => a.abs - b.abs));
 };
 
+// 구간을 바로 뒤에 복제 (Ctrl+D): 구간 끝에 같은 길이만큼 자리를 만들어 뒤를 밀고, 거기에 구간 내용을 붙임
+export const duplicateRange = (measures, start, end, opts) =>
+  pasteAt(insertSpace(measures, end, end - start), end, copyRange(measures, start, end), opts);
+
 // 커서 자리 비트의 소리 길이 (붙임줄 묶음이면 묶음 전체). 없으면 0
 export const beatSpanAt = (measures, abs) => {
   const items = flatten(measures);

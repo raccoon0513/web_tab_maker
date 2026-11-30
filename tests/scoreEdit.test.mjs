@@ -1,7 +1,7 @@
 // 실행: npm test (tests/README.md 참고)
 // 구간 편집 (scoreEdit.js): 시간표로 펼치기·다시 나누기, 지우기(자리 유지 / 당기기), 자리 만들기, 붙임줄 묶음
 import assert from 'node:assert/strict';
-import { flatten, layout, clearRange, deleteRange, insertSpace, beatSpanAt, nextBeatAfter, tieStartAt } from '../src/lib/scoreEdit.js';
+import { flatten, layout, clearRange, deleteRange, insertSpace, beatSpanAt, nextBeatAfter, tieStartAt, copyRange, pasteAt, duplicateRange } from '../src/lib/scoreEdit.js';
 import { makeMeasure } from '../src/lib/scoreModel.js';
 
 const M = (beats, sig = { num: 4, den: 4 }) => ({ ...makeMeasure(1, sig), beats });
@@ -62,4 +62,37 @@ assert.equal(nextBeatAfter(song, 300), Infinity);
 
 // 원본은 그대로
 assert.deepEqual(flatten(song).map((it) => it.abs), [0, 48, 144, 192, 288]);
-console.log('scoreEdit: all tests passed');
+console.log('scoreEdit: range tests passed');
+// --- 복사·붙여넣기 ---
+const clip = copyRange(song, 0, 96);   // C4, D4 (2박)
+assert.equal(clip.length, 96);
+assert.deepEqual(clip.items.map((it) => [it.offset, it.beat.notes[0].pitch]), [[0, 60], [48, 62]]);
+// 빈 곳에 붙이기: 2마디 3박(192 + 96)부터
+let pasted = pasteAt(song, 288, clip, { isPiano: true });
+assert.deepEqual(flatten(pasted).filter((it) => it.abs >= 288).map((it) => [it.abs, it.beat.notes.map((x) => x.pitch).join('+')]), [[288, '65+60'], [336, '62']]);
+// 피아노: 같은 순간 기존 비트와 합침, 같은 높이는 하나만
+pasted = pasteAt(song, 0, copyRange(song, 0, 48), { isPiano: true });
+assert.deepEqual(flatten(pasted)[0].beat.notes, [{ pitch: 60 }]);
+// 기타: 같은 줄의 기존 음은 붙여넣는 음으로 바뀜, 다른 줄이면 함께
+const gtr = [M([{ time: 0, duration: 48, notes: [{ pitch: 64, string: 1 }, { pitch: 59, string: 2 }] }])];
+const gclip = { length: 48, items: [{ offset: 0, beat: { time: 0, duration: 48, notes: [{ pitch: 65, string: 1 }, { pitch: 55, string: 3 }] } }] };
+pasted = pasteAt(gtr, 0, gclip, { isPiano: false });
+assert.deepEqual(pasted[0].beats[0].notes.map((x) => `${x.pitch}@${x.string}`).sort(), ['55@3', '59@2', '65@1']);
+// 줄 없는 음을 기타에 붙이면 빈 줄 중 가장 낮은 프렛
+pasted = pasteAt(gtr, 0, { length: 48, items: [{ offset: 0, beat: { time: 0, duration: 48, notes: [{ pitch: 60 }] } }] }, { isPiano: false });
+assert.deepEqual(pasted[0].beats[0].notes.find((x) => x.pitch === 60).string, 3, 'C4 → 3번 줄 5프렛 (1, 2번 줄은 차 있음)');
+// 기존 비트보다 긴 음은 그 음만 길게 (sustain), 비트 길이는 그대로
+pasted = pasteAt(gtr, 0, { length: 96, items: [{ offset: 0, beat: { time: 0, duration: 96, notes: [{ pitch: 50, string: 4 }] } }] }, { isPiano: false });
+assert.equal(pasted[0].beats[0].duration, 48);
+assert.equal(pasted[0].beats[0].notes.find((x) => x.pitch === 50).sustain, 96);
+// 붙임줄 묶음은 새 이름으로 (원래 묶음과 섞이지 않음)
+pasted = pasteAt(song, 384, copyRange(song, 144, 288), { isPiano: true });
+const ties = new Set(flatten(pasted).filter((it) => it.beat.notes[0].pitch === 64).map((it) => it.beat.tieId));
+assert.equal(ties.size, 2, 'original + pasted chain');
+
+// --- 복제 (Ctrl+D): 구간 바로 뒤에 같은 길이만큼 밀고 붙임 ---
+const dup = duplicateRange(song, 0, 96, { isPiano: true });
+assert.deepEqual(flatten(dup).map((it) => [it.abs, it.beat.notes[0].pitch]),
+  [[0, 60], [48, 62], [96, 60], [144, 62], [240, 64], [288, 64], [384, 65]]);
+console.log('scoreEdit copy/paste: all tests passed');
+

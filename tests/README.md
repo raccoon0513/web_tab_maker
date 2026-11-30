@@ -15,7 +15,7 @@ npx playwright install chromium
 ## 실행
 
 ```
-npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 28개 → 요약)
+npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 29개 → 요약)
 npm test -- keyboard grand   # 이름에 keyboard 또는 grand가 들어간 것만
 npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드를 안 고쳤을 때)
 ```
@@ -45,7 +45,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 |---|---|
 | `model.test.mjs` | 데이터 형식, 옛 형식(v1·v2) 변환, 시간 계산, 기타 줄·프렛 계산 |
 | `instrument.test.mjs` | 악기 저장, 피아노 → 기타 줄 자동 배치, 칠 수 없는 음 |
-| `scoreEdit.test.mjs` | 구간 편집: 펼치기·다시 나누기, Backspace(자리 유지)·Delete(당기기), 붙임줄 묶음, 자리 만들기 |
+| `scoreEdit.test.mjs` | 구간 편집: 펼치기·다시 나누기, Backspace(자리 유지)·Delete(당기기), 붙임줄 묶음, 자리 만들기, 복사·붙여넣기 합치기 규칙, 복제 |
 | `placement.test.mjs` | 줄 자동 배치: 손 폭, 손 이동(예전 방식과 비교), 울리는 줄, 붙임줄, 7음 화음, 다시 배치해도 같음, 200마디 속도 |
 | `midi.test.mjs` | MIDI 파일 읽기 (`fixtures/test_song.mid`, `broken.mid`를 새로 만들어 씀) |
 | `midiToScore.test.mjs` | MIDI → 피아노 악보 변환 (격자, 붙임줄, sustain, 박자 변화) |
@@ -66,6 +66,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `grand.test.cjs` | 큰보표, 나눔 음 |
 | `instrument.ui.test.cjs` | 기타/피아노 전환, 빨간 음 |
 | `blocked.test.cjs` | 막힌 입력은 커서 그대로 |
+| `clipboard.ui.test.cjs` | 입력 모드 Ctrl+C·X·V·D (Ctrl+C의 C가 건반으로 들어가지 않음) |
 | `range.ui.test.cjs` | 입력 모드 구간 선택(Shift+←→, 끌기, Shift+클릭), Backspace와 Delete |
 | `keyboard.test.cjs` | 옥타브(Ctrl+←→, 바 클릭·끌기), Ctrl+건반 키는 입력 안 됨, 화면 건반 클릭, 길이 버튼 |
 | `tutorial.ui.test.cjs` | 튜토 화면, 재생/멈춤, 휠, 커서 연동 |

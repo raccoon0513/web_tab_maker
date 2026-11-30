@@ -11,7 +11,7 @@ import KeyboardPanel from './components/KeyboardPanel';
 import { buildScoreTimeline, measureTime, measureAt } from './lib/tutorial';
 import { sourceToScore, GRID_CHOICES, DEFAULT_GRID } from './lib/midiToScore';
 import { scoreToMidi, MUTE_CHANNEL } from './lib/midiExport';
-import { clearRange, deleteRange, beatSpanAt, nextBeatAfter, tieStartAt } from './lib/scoreEdit';
+import { clearRange, deleteRange, beatSpanAt, nextBeatAfter, tieStartAt, copyRange, pasteAt, duplicateRange } from './lib/scoreEdit';
 import {
   getAudioCtx, getOutputLatency, resumeAudioCtx, createBus, stopBus,
   playTone, playPercussiveMute, playMetronomeClick, releaseVoice,
@@ -1486,6 +1486,55 @@ export default function TabEditor() {
     }
   };
 
+  // --- 복사·잘라내기·붙여넣기·복제 (입력 모드) ---
+  // 클립보드는 이 화면 안에서만 (다른 프로그램과 주고받지 않음). { length, items } (scoreEdit.js copyRange)
+  const clipboardRef = useRef(null);
+
+  // 편집할 구간: 선택 구간, 없으면 커서 열 (커서 자리 음이 더 길면 그 길이를 입력 길이 단위로 올림)
+  const editSpan = () => {
+    if (inputRange) return inputRange;
+    const c = toAbs(score, cursor.mIndex, cursor.time);
+    const len = Math.ceil(Math.max(currentStep, beatSpanAt(score, c)) / currentStep) * currentStep;
+    return { start: c, end: c + len };
+  };
+
+  const handleClipboardKey = (key) => {
+    const opts = { isPiano };
+    if (key === 'v') {
+      const clip = clipboardRef.current;
+      if (!clip) { showStatus("붙여넣을 내용이 없습니다. 먼저 Ctrl+C로 복사하세요.", true); return; }
+      const at = inputRange ? inputRange.start : toAbs(score, cursor.mIndex, cursor.time);
+      const next = pasteAt(score, at, clip, opts);
+      setScore(next);
+      setRangeAnchor(null);
+      setCursor(fromAbs(next, at + clip.length));
+      showStatus(`붙여넣었습니다 (${formatBeats(clip.length)}박).`);
+      return;
+    }
+    const { start, end } = editSpan();
+    const clip = copyRange(score, start, end);
+    if (clip.items.length === 0) { showStatus("선택한 자리에 음이 없습니다.", true); return; }
+    if (key === 'c') {
+      clipboardRef.current = clip;
+      showStatus(`${formatBeats(clip.length)}박을 복사했습니다.`);
+    } else if (key === 'x') {
+      clipboardRef.current = clip;
+      const next = clearRange(score, start, end);
+      setScore(next);
+      setRangeAnchor(null);
+      setCursor(fromAbs(next, start));
+      showStatus(`${formatBeats(clip.length)}박을 잘라냈습니다 (자리는 그대로).`);
+    } else if (key === 'd') {
+      // 바로 뒤에 복제하고, 복제한 쪽을 선택해 둠 (Ctrl+D를 다시 누르면 또 이어서 복제)
+      const len = end - start;
+      const next = duplicateRange(score, start, end, opts);
+      setScore(next);
+      setRangeAnchor(fromAbs(next, end));
+      setCursor(fromAbs(next, end + len - currentStep));
+      showStatus(`${formatBeats(len)}박을 바로 뒤에 복제했습니다.`);
+    }
+  };
+
   const handleKeyDown = useCallback((e) => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
 
@@ -1552,6 +1601,12 @@ export default function TabEditor() {
       const next = Math.min(MAX_OCTAVE, Math.max(MIN_OCTAVE, octave + (e.key === 'ArrowRight' ? 1 : -1)));
       if (next !== octave) setOctave(next);
       else showStatus(`옥타브는 C${MIN_OCTAVE} ~ C${MAX_OCTAVE} 사이에서 바꿀 수 있습니다.`, true);
+      return;
+    }
+    // Ctrl + C / X / V / D: 복사, 잘라내기(자리 유지), 붙여넣기, 바로 뒤에 복제
+    if (mod && !e.shiftKey && ['c', 'x', 'v', 'd'].includes(key)) {
+      e.preventDefault(); // Ctrl+D는 브라우저 즐겨찾기 추가
+      handleClipboardKey(key);
       return;
     }
     // 그 밖의 Ctrl 조합은 여기서 끝 (Ctrl + - / = 는 브라우저 확대·축소로 남겨 둠)
@@ -1996,6 +2051,9 @@ export default function TabEditor() {
               <tr><td><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd>, 끌기, <kbd>Shift</kbd>+클릭</td><td>구간 선택 (한 열 = 입력 길이 한 칸). <kbd>Esc</kbd>로 풀기</td></tr>
               <tr><td><kbd>Backspace</kbd></td><td>음만 지우고 자리는 그대로 (선택 구간이 있으면 그 구간)</td></tr>
               <tr><td><kbd>Del</kbd></td><td>지우고 뒤의 음을 그만큼 앞으로 당김 (선택 구간이 없으면 커서 자리 음의 길이만큼)</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd></td><td>선택 구간(없으면 커서 자리 음) 복사 / 잘라내기 (잘라내도 자리는 그대로)</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>선택 구간의 맨 앞(없으면 커서 자리)에 붙여넣기. 같은 순간의 음과 합쳐지고, 기타는 같은 줄이면 붙여넣는 음으로 바뀜</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>선택 구간을 바로 뒤에 복제 (뒤의 음은 밀림). 복제한 쪽이 선택되어 다시 누르면 이어서 복제</td></tr>
             </tbody></table>
 
             <h3>선택 모드 (<kbd>`</kbd>로 들어가고 나옴)</h3>
