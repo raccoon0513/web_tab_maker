@@ -29,6 +29,10 @@ import {
 import { STANDARD_TUNING as TUNING, LOWEST_PITCH, STRING_COUNT, MAX_FRET, noteOnString, lowestFretString, noteId, findNoteById, fretOf } from './lib/guitar';
 import { assignStrings } from './lib/stringPlacement';
 import { arrangeForGuitar } from './lib/guitarArrange';
+import {
+  reduceForGuitar, normalizeConvertOptions, rolesForSource,
+  GUITAR_MODES, BASS_RHYTHMS, CHORD_NOTE_CHOICES, CHORD_SPANS,
+} from './lib/guitarReduce';
 import { PIANO_LOWEST, PIANO_HIGHEST } from './lib/tutorial';
 
 // --- 상수 모음 ---
@@ -144,6 +148,7 @@ const PIANO_MAP = {
 // 입력 옥타브: 아랫줄(Z) 첫 키가 C 몇인지. PIANO_MAP은 C3 기준
 const OCTAVE_STORAGE_KEY = 'tabEditorOctave';
 const TAB_ADVANCE_STORAGE_KEY = 'tabEditorTabAdvance';
+const GUITAR_CONVERT_STORAGE_KEY = 'tabEditorGuitarConvert';
 const TWO_DIGIT_MS = 800; // TAB 입력: 이 시간 안에 두 번째 숫자를 치면 두 자리 프렛 (1 → 2 = 12)
 const DEFAULT_OCTAVE = 3;
 const MIN_OCTAVE = 1;
@@ -223,7 +228,42 @@ const formatChannels = (chs) => {
   return contiguous && chs.length > 2 ? `${chs[0]}~${chs.at(-1)}` : chs.join(', ');
 };
 
-const SourcePanel = ({ source, onClear, convertTrackIds, onToggleTrack, grid, onGridChange, onConvert }) => {
+// 원곡 패널의 "기타 변환" 옵션 줄: 편곡 방식, 솔로 편곡이면 멜로디·베이스 트랙, 베이스 리듬, 화음 음 수·간격
+const GuitarConvertOptions = ({ source, options, onChange }) => {
+  const solo = options.mode === 'solo';
+  const roles = rolesForSource(options, source);
+  const pitched = source.tracks.filter(t => !t.isDrum);
+  // 선택 상자를 고른 뒤 포커스를 풀어야 단축키(건반 입력 등)가 다시 악보로 감
+  const select = (key, value, label, choices, parse = (v) => v, extraTitle) => (
+    <label className="source-option" title={extraTitle}>
+      {label}
+      <select className="input-box" aria-label={`기타 변환 ${label}`} value={value} disabled={key !== 'mode' && !solo}
+        onChange={(e) => { onChange(key, parse(e.target.value)); e.target.blur(); }}>
+        {choices.map(c => <option key={c.id} value={c.id} title={c.title}>{c.label}</option>)}
+      </select>
+    </label>
+  );
+  const trackChoices = [{ id: 'auto', label: '자동' }, ...pitched.map(t => ({ id: t.id, label: t.name }))];
+  const trackId = (v) => (v === 'auto' ? 'auto' : Number(v));
+  return (
+    <div className="source-options" role="group" aria-label="기타 변환 옵션">
+      <span className="source-options-title">기타 변환</span>
+      {select('mode', options.mode, '편곡', GUITAR_MODES, (v) => v, GUITAR_MODES.find(m => m.id === options.mode).title)}
+      {select('melody', roles.melody, '멜로디', trackChoices, trackId,
+        '자동: 이름에 Vocal·Lead 등이 들어간 트랙, 없으면 그 순간 가장 높은 음')}
+      {select('bass', roles.bass, '베이스', trackChoices, trackId,
+        '자동: 멜로디가 아닌 음 중 그 박에서 가장 낮은 음')}
+      {select('bassRhythm', options.bassRhythm, '베이스 리듬', BASS_RHYTHMS, (v) => v,
+        '베이스를 치는 박. 강박: 4/4면 1·3박')}
+      {select('chordNotes', options.chordNotes, '화음', CHORD_NOTE_CHOICES.map(n => ({ id: n, label: `${n}음` })), Number,
+        '멜로디와 베이스 사이에 넣는 화음 음 수')}
+      {select('chordSpan', options.chordSpan, '화음 간격', CHORD_SPANS, (v) => v,
+        '이 간격마다 화음을 고름 (같은 화음이면 이어서 울림)')}
+    </div>
+  );
+};
+
+const SourcePanel = ({ source, onClear, convertTrackIds, onToggleTrack, grid, onGridChange, onConvert, guitarOptions, onGuitarOptionChange }) => {
   const firstTempo = source.tempos[0].bpm;
   const firstSig = source.timeSignatures[0];
   const tempoChanges = source.tempos.length - 1;
@@ -246,9 +286,10 @@ const SourcePanel = ({ source, onClear, convertTrackIds, onToggleTrack, grid, on
         <button className="tool-button source-convert" onClick={() => onConvert('piano')} disabled={convertTrackIds.length === 0}
           title="체크한 트랙을 합쳐 피아노 악보로 만듦 (지금 악보를 덮어씀)">피아노 악보로 변환</button>
         <button className="tool-button source-convert" onClick={() => onConvert('guitar')} disabled={convertTrackIds.length === 0}
-          title="체크한 트랙을 합쳐 기타 악보로 만듦. 줄 정보가 있는 음은 그 줄 그대로, 없는 음은 칠 수 있게 정리해 배치 (지금 악보를 덮어씀)">기타 악보로 변환</button>
+          title="체크한 트랙으로 기타 악보를 만듦. 아래 '기타 변환' 옵션대로 편곡 (지금 악보를 덮어씀)">기타 악보로 변환</button>
         <button className="tool-button" onClick={onClear}>원곡 지우기</button>
       </div>
+      <GuitarConvertOptions source={source} options={guitarOptions} onChange={onGuitarOptionChange} />
       <table className="source-tracks">
         <thead>
           <tr><th className="check">변환</th><th>트랙</th><th>악기</th><th className="num">채널</th><th className="num">음 개수</th><th>음역</th><th className="num">동시 최대</th></tr>
@@ -595,23 +636,67 @@ export default function TabEditor() {
   useEffect(() => { setConvertTrackIds(defaultConvertTracks(source)); }, [source]);
   const toggleConvertTrack = (id) => setConvertTrackIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
 
+  // 기타 변환 옵션 (원곡 패널의 "기타 변환" 줄). 브라우저에 기억. 멜로디·베이스 트랙 지정은 고른 그 원곡에서만 씀
+  const [guitarOptions, setGuitarOptions] = useState(() => {
+    try { return normalizeConvertOptions(JSON.parse(localStorage.getItem(GUITAR_CONVERT_STORAGE_KEY))); } catch { return normalizeConvertOptions(null); }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(GUITAR_CONVERT_STORAGE_KEY, JSON.stringify(guitarOptions)); } catch { /* 저장 불가 환경 */ }
+  }, [guitarOptions]);
+  const changeGuitarOption = (key, value) => setGuitarOptions(prev => {
+    const next = { ...prev, [key]: value };
+    // 트랙을 고르면 그 원곡에 대한 지정으로 기억 (다른 쪽 지정은 같은 원곡이면 남기고, 아니면 자동)
+    if ((key === 'melody' || key === 'bass') && source) {
+      const kept = rolesForSource(prev, source);
+      next.melody = key === 'melody' ? value : kept.melody;
+      next.bass = key === 'bass' ? value : kept.bass;
+      next.rolesFor = source.importedAt;
+    }
+    return next;
+  });
+
   // 기타 편곡 결과 안내 (옮긴 음은 보라색으로 보임)
   const arrangeSummary = ({ moved, dropped }) =>
     `칠 수 있게 옥타브를 옮긴 음 ${moved}개(보라색), 뺀 음 ${dropped}개`;
 
-  // target: 'piano' | 'guitar'. 기타는 편곡(arrangeForGuitar)까지: 줄 정보가 있는 음은 그대로,
-  // 없는 음은 음역을 맞추고 손에 맞게 배치 (칠 수 없는 음은 옥타브를 옮기거나 뺌)
+  // target: 'piano' | 'guitar'.
+  // 기타는 편곡 옵션에 따라: 그대로(줄 배치만) / 칠 수 있게(arrangeForGuitar) / 솔로 편곡(reduceForGuitar로 덜어낸 뒤 arrangeForGuitar).
+  // 줄 정보가 있는 트랙(기타 MIDI)을 고르면 솔로 편곡이어도 덜어내지 않음 (이미 기타 파트)
   const handleConvertSource = (target) => {
     if (!source || convertTrackIds.length === 0) return;
     const label = target === 'guitar' ? '기타' : '피아노';
     const hasContent = score.some(m => m.beats.length > 0);
     if (hasContent && !window.confirm(`지금 악보를 원곡에서 만든 ${label} 악보로 바꿀까요? 지금 악보는 사라집니다.`)) return;
     if (playbackState !== 'STOPPED') handleStop();
-    const result = sourceToScore(source, { trackIds: convertTrackIds, grid: convertGrid, instrument: target });
-    let arranged = null;
+    const notes = [];
+    let mode = null;
+    let reduced = null;
+    let result;
     if (target === 'guitar') {
-      arranged = arrangeForGuitar(result.measures);
+      mode = guitarOptions.mode;
+      const hasStrings = source.tracks.some(t => convertTrackIds.includes(t.id) && t.hasStrings);
+      if (hasStrings && mode === 'solo') {
+        mode = 'playable';
+        notes.push('줄 정보가 있는 트랙이라 덜어내지 않고 칠 수 있게만 바꿨습니다');
+      }
+      if (mode === 'solo') {
+        reduced = reduceForGuitar(source, convertTrackIds, { ...guitarOptions, ...rolesForSource(guitarOptions, source) });
+        result = sourceToScore(reduced.source, { trackIds: reduced.source.tracks.map(t => t.id), grid: convertGrid, instrument: 'guitar' });
+      } else {
+        result = sourceToScore(source, { trackIds: convertTrackIds, grid: convertGrid, instrument: 'guitar' });
+      }
+    } else {
+      result = sourceToScore(source, { trackIds: convertTrackIds, grid: convertGrid, instrument: 'piano' });
+    }
+    const warnings = [];
+    if (target === 'guitar' && mode === 'plain') {
+      const placed = assignStrings(result.measures);
+      setScore(placed.measures);
+      if (placed.unplaced > 0) warnings.push(`기타로 칠 수 없는 음 ${placed.unplaced}개는 빨간색으로 표시했습니다`);
+    } else if (target === 'guitar') {
+      const arranged = arrangeForGuitar(result.measures);
       setScore(arranged.measures);
+      if (arranged.moved > 0 || arranged.dropped > 0) notes.push(arrangeSummary(arranged));
     } else {
       setScore(result.measures);
       if (editorMode === 'TAB') setEditorMode('INPUT'); // 피아노에는 TAB 입력이 없음
@@ -620,12 +705,14 @@ export default function TabEditor() {
     setInstrument(target);
     setSelectedNotes([]);
     setCursor({ mIndex: 0, time: 0 });
-    const notes = [];
-    if (arranged && (arranged.moved > 0 || arranged.dropped > 0)) notes.push(arrangeSummary(arranged));
-    const warnings = [];
     if (result.tempoChanges > 0) warnings.push(`곡 중간의 템포 변화 ${result.tempoChanges}번은 반영되지 않았습니다 (악보는 BPM 하나)`);
+    const modeLabel = mode ? ` (${GUITAR_MODES.find(m => m.id === mode).label})` : '';
+    const counts = reduced
+      ? `멜로디 ${reduced.stats.melody}음(${reduced.roles.melody}), 베이스 ${reduced.stats.bass}음(${reduced.roles.bass}), `
+        + `화음 ${reduced.stats.chord}음 / 원곡 ${reduced.stats.original}음`
+      : `음 ${result.noteCount}개`;
     const extra = [...notes, ...warnings];
-    showStatus(`${label} 악보로 변환했습니다: 음 ${result.noteCount}개, ${result.measures.length}마디, BPM ${result.bpm}`
+    showStatus(`${label} 악보로 변환했습니다${modeLabel}: ${counts}, ${result.measures.length}마디, BPM ${result.bpm}`
       + extra.map(w => `. ${w}`).join('') + (extra.length ? '.' : ''),
       warnings.length > 0);
   };
@@ -2178,7 +2265,8 @@ export default function TabEditor() {
         {source && !isTutorialView && (
           <SourcePanel source={source} onClear={handleClearSource}
             convertTrackIds={convertTrackIds} onToggleTrack={toggleConvertTrack}
-            grid={convertGrid} onGridChange={setConvertGrid} onConvert={handleConvertSource} />
+            grid={convertGrid} onGridChange={setConvertGrid} onConvert={handleConvertSource}
+            guitarOptions={guitarOptions} onGuitarOptionChange={changeGuitarOption} />
         )}
         {cacheFull && (
           <p className="cache-warning" role="alert">
@@ -2344,7 +2432,9 @@ export default function TabEditor() {
             <h3>파일</h3>
             <table><tbody>
               <tr><td>MIDI 가져오기</td><td>MIDI 파일의 음을 전부 원곡으로 보관 (기타 악보는 그대로). 줄마다 채널을 나눈 기타 MIDI(이 사이트가 내보낸 파일, MIDI 기타 녹음)는 "기타 (줄 정보)" 트랙 하나로 묶음</td></tr>
-              <tr><td>피아노 / 기타 악보로 변환</td><td>원곡 패널에서 체크한 트랙을 악보로. 기타는 줄 정보가 있는 음은 그 줄 그대로, 없는 음은 "기타용으로 정리"처럼 칠 수 있게 바꿔 배치</td></tr>
+              <tr><td>피아노 / 기타 악보로 변환</td><td>원곡 패널에서 체크한 트랙을 악보로. 피아노는 음을 그대로. 기타는 아래 "기타 변환" 옵션대로 (줄 정보가 있는 음은 그 줄 그대로)</td></tr>
+              <tr><td>기타 변환 옵션</td><td>편곡: 그대로(줄 배치만, 칠 수 없는 음은 빨간색) / 칠 수 있게("기타용으로 정리"와 같음) / 솔로 편곡(멜로디 + 베이스 + 화음으로 덜어낸 뒤 칠 수 있게).
+                솔로 편곡의 멜로디·베이스는 자동 또는 트랙 지정, 베이스 리듬(마디 첫 박 / 강박 / 모든 박), 화음 음 수(0~3), 화음 간격(마디 / 반 마디 / 박). 고른 값은 브라우저에 기억</td></tr>
               <tr><td>MIDI 내보내기</td><td>악보를 MIDI 파일로. 기타는 채널 1~6 = 1~6번 줄(줄 없는 음은 채널 1), 채널 7 = 뮤트. 다른 프로그램에서는 줄마다 트랙으로 보임</td></tr>
               <tr><td>열기 / 저장</td><td>기타 악보와 원곡을 JSON 파일 하나로</td></tr>
             </tbody></table>

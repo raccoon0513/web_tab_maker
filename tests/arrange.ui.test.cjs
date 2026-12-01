@@ -90,10 +90,11 @@ const SCORE = {
     await page.click('button:text-is("기타")'); await page.waitForTimeout(150);
     assert.equal(await button.count(), 1);
 
-    // 원곡 → 기타 악보로 변환에도 편곡이 적용됨: piano2.mid의 E2 아래 베이스 8개 + 손이 안 닿는 베이스 → 옮김, 뺀 음 없음
+    // 원곡 → 기타 악보로 변환 (편곡 "칠 수 있게" = 1단계): piano2.mid의 E2 아래 베이스 8개 + 손이 안 닿는 베이스 → 옮김, 뺀 음 없음
     await page.setInputFiles('input[accept*=".mid"]', fixture('piano2.mid')); await page.waitForTimeout(200);
+    await page.selectOption('select[aria-label="기타 변환 편곡"]', 'playable');
     await page.click('button:text-is("기타 악보로 변환")'); await page.waitForTimeout(250);
-    assert.ok(/기타 악보로 변환했습니다: 음 58개.*옥타브를 옮긴 음 11개\(보라색\), 뺀 음 0개/.test(await status()), await status());
+    assert.ok(/기타 악보로 변환했습니다 \(칠 수 있게\): 음 58개.*옥타브를 옮긴 음 11개\(보라색\), 뺀 음 0개/.test(await status()), await status());
     d = await saved();
     assert.ok(notesOf(d).every(n => n.string >= 1), 'all notes placed');
     assert.equal(notesOf(d).length, 58);

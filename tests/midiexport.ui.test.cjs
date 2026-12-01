@@ -61,6 +61,8 @@ const SCORE = {
     const lifted = d.measures[0].beats[2].notes[0];
     assert.ok(lifted.pitch === 47 && lifted.from === 35 && lifted.string >= 5, `B1 lifted to B2: ${JSON.stringify(lifted)}`);
     assert.ok(/기타 악보로 변환했습니다/.test(await status()) && /옥타브를 옮긴 음 1개\(보라색\), 뺀 음 0개/.test(await status()), await status());
+    // 편곡 기본값은 솔로 편곡이지만, 줄 정보 트랙은 덜어내지 않음
+    assert.ok(/줄 정보가 있는 트랙이라 덜어내지 않고/.test(await status()), await status());
     await page.click('button:text-is("둘 다")'); await page.waitForTimeout(200);
     assert.ok(await page.locator(".vf-layer .vf-tabnote").count() > 0, "TAB shown");
     await page.screenshot({ path: output(`midiexport_${theme}.png`), clip: { x: 0, y: 0, width: 1440, height: 560 } });

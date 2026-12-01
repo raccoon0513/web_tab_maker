@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 34개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 36개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -43,6 +43,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기 |
 | `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐. 편곡 모드(`arrange`)는 음을 빼거나 베이스를 옥타브 올릴 수 있음 |
 | `src/lib/guitarArrange.js` | 기타 편곡 1단계 `arrangeForGuitar`: 음역 맞추기(`foldRange`) + 손에 맞추기(편곡 모드 배치). 원곡 → 기타 변환과 "기타용으로 정리" 버튼이 씀 |
+| `src/lib/guitarReduce.js` | 기타 편곡 2단계 `reduceForGuitar`: 원곡을 멜로디 + 베이스 + 화음으로 덜어냄 (솔로 편곡). 기타 변환 옵션 목록·기본값·검사도 여기 |
 | `src/lib/notation.js` | 악보 그리기 (VexFlow): 오선보·큰보표·TAB, 줄 나누기, 줄 단위 캐시 |
 | `src/components/ScoreView.jsx` | 악보 화면. VexFlow 그림 위에 커서·선택·클릭용 SVG를 겹침 |
 | `src/lib/tutorial.js`, `src/components/PianoRoll.jsx` | 튜토(Synthesia식 떨어지는 막대) 계산과 화면 (canvas) |
@@ -76,7 +77,7 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   줄 정보 트랙(`hasStrings`)이면 원곡 음에도 `string`, `mute`가 있음.
 - 옛 형식(v1, v2)은 불러올 때 자동 변환. 읽을 수 없는 저장 데이터는 `tabEditorScore.unreadable`로 백업.
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
-  `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`.
+  `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션).
 
 ## 지금까지 정한 것 (기능별)
 
@@ -143,8 +144,15 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 **MIDI**
 - 가져오면 원곡 패널(트랙 표)에 정보만. "피아노 / 기타 악보로 변환": 체크한 트랙(기본: 드럼 제외 전부)을
   격자(8/16/32분, 기본 16분)에 맞춰 악보로. 첫 템포 사용, 박자 변화는 따름, 셋잇단·세기는 버림.
-  기타로 변환: 원곡 음에 줄이 있으면 그대로, 없으면 `arrangeForGuitar`로 편곡해 배치 ("기타용으로 정리"와 같은 함수,
-  E2 아래 음은 옥타브를 올려 보라색). 피아노로 변환: 뮤트는 버림.
+  피아노로 변환: 음 그대로, 뮤트는 버림. 기타로 변환: 원곡 패널 둘째 줄 **기타 변환 옵션**(`.source-options`, 브라우저에 기억)대로.
+  - 편곡: **그대로**(줄 배치 `assignStrings`만, 칠 수 없는 음은 빨간색) / **칠 수 있게**(`arrangeForGuitar` = "기타용으로 정리") /
+    **솔로 편곡**(기본: `reduceForGuitar`로 덜어낸 뒤 `arrangeForGuitar`).
+  - 솔로 편곡 세부 (솔로 편곡일 때만 켜짐, 기본값 굵게): 멜로디 **자동**/트랙, 베이스 **자동**/트랙, 베이스 리듬 마디 첫 박/**강박**/모든 박,
+    화음 0/1/**2**/3음, 화음 간격 마디/**반 마디**/박. 트랙 지정은 고른 그 원곡에서만 (`rolesFor` = 원곡 `importedAt`, 다른 원곡이면 자동).
+  - 자동 멜로디: 이름에 vocal·voice·vox·melody·lead·sing이 들어간 트랙, 없으면 그 순간 가장 높은 음 줄기(이름이 베이스인 트랙은 빼고).
+    자동 베이스: 멜로디 아닌 모든 음 중 그 박에서 가장 낮은 음 (베이스 트랙만 보면 피아노 독주의 분리 "Bass" 군더더기를 잡고 왼손을 놓쳐서).
+  - 줄 정보 트랙(기타 MIDI)을 고르면 솔로 편곡이어도 "칠 수 있게"로 (이미 기타 파트라 덜어내지 않음, 알림에 적음).
+  - 알림: 솔로 편곡은 "멜로디 N음(역할), 베이스 M음(역할), 화음 K음 / 원곡 X음", 그다음 옮긴 음·뺀 음.
 - **내보내기 (줄마다 채널)**: MIDI에는 줄 정보 자리가 없어서 MIDI 기타 관례처럼 채널로 나눔.
   기타: 채널 1 = 1번 줄 + 줄 없는 음, 채널 2~6 = 2~6번 줄, 채널 7 = 뮤트(음 높이 = 그 줄 개방현, 뮤트 기타 소리). 피아노: 전부 채널 1.
   @tonejs/midi는 트랙 하나에 채널 하나라 채널마다 트랙이 생김 (다른 프로그램에서는 줄마다 트랙으로 보임). 붙임줄은 한 음, sustain은 그 길이.
@@ -201,10 +209,14 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
        - piano2: 빠진 음 0, 베이스 6개는 옥타브를 올려 살림.
      - 옮긴 음 색은 처음에 파란색으로 정했으나, 파란색이 "선택" 표시라 보라색으로 바꿈 (사용자에게 알림).
      - 악기 전환은 지금처럼 음을 바꾸지 않음 (사용자와 정함).
-   - **다음: 2단계** = 역할 정하기(트랙마다 멜로디/베이스/화음/빼기, 기본은 트랙 이름) + 덜어내기.
-     - 덜어내기: 멜로디는 한 번에 한 음, 베이스는 강박 위주, 화음 2~3음, 짧은 잡음 빼기.
-     - 여러 트랙 곡은 1단계 뒤에도 1초에 15음 정도라 이 단계가 필요함.
-   - 3단계 = 난이도 선택, 코드 기호 기능과 연결.
+   - ~~2단계 = 역할 + 덜어내기~~ (끝남, 2026-12-02. 동작은 위 MIDI "기타 변환 옵션", 테스트 `reduce.test.mjs`, `guitarconvert.ui.test.cjs`).
+     - 사용자 결정: 트랙 표에 역할 열을 만들지 않고 "변환할 때 옵션으로 고르기"(옵션 줄). 난이도 단계를 따로 두지 않고 옵션에 흡수.
+     - 설계와 달라진 점 (사용자에게 알림): 자동 베이스를 "Bass 트랙"이 아니라 "멜로디 아닌 음 중 가장 낮은 음"으로.
+     - 실제 곡 (칠 수 있게 → 솔로 편곡, 1초당 음): Into the Blue Sky 15.0 → 5.1, 새 샘플(ヤニねこ OP 피아노) 9.4 → 4.0, piano2 2.9 → 2.4.
+     - 새 샘플 결과를 보고 찾은 다음 개선 후보 (아직 안 함):
+       - 멜로디가 높으면(피아노 원곡) 1번 줄 13~19프렛에 몰림 → 곡 전체 멜로디를 한 옥타브 내리는 옵션(자동: 대부분 12프렛 위면 내림).
+       - 피아노 독주의 "가장 높은 음 줄기"는 반주 펼침화음 꼭대기도 멜로디로 잡아 멜로디가 크게 튐 → 줄기 고르는 규칙 보완.
+   - 다음 후보: 코드 기호 기능과 연결 (화음 이름 표시).
    - 건반 입력의 줄 고르기도 앞 음의 손 위치를 보게 바꿀지 (지금은 가장 낮은 프렛).
 4. 그 밖: TAB 보기 점음표, 연습 기능(속도·구간 반복), 피아노 소리, 여러 성부, 지판 튜토, 셋잇단·템포 변화.
 5. **노래 → MIDI 변환 서버 연결**: 변환 로직은 비공개 저장소 `raccoon0513/web_tab_server`(폴더 `../web_tab_server`)로 분리함.

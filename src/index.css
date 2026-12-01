@@ -27,6 +27,7 @@
        .main-column            원곡 패널 + 악보를 세로로 묶음
          .source-panel           원곡(MIDI) 패널: .source-head 위 줄, .source-tracks 트랙 표
                                  (.source-stat = 템포·박자·길이 정보, .source-convert = 피아노 / 기타 악보로 변환 버튼)
+                                 .source-options 기타 변환 옵션 줄 (.source-options-title "기타 변환", .source-option 선택 상자 하나)
          .cache-warning          저장 공간 부족 경고
          .score-paper            악보 종이
            .score-line             악보 한 줄
@@ -327,6 +328,21 @@ body {
 .source-grid { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; color: var(--muted); }
 .source-head .source-convert { margin-right: 4px; color: var(--accent); font-weight: 600; }
 .source-tracks .check { width: 1%; text-align: center; padding-right: 0; white-space: nowrap; }
+
+/* 기타 변환 옵션 줄 (원곡 위 줄 아래) */
+.source-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.source-options-title { color: var(--text); font-weight: 600; }
+.source-option { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.source-option select:disabled { opacity: 0.45; }
 
 .source-tracks { width: 100%; border-collapse: collapse; }
 .source-tracks th, .source-tracks td { padding: 5px 12px; text-align: left; border-bottom: 1px solid var(--chrome-2); }
