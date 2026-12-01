@@ -64,6 +64,14 @@ const SCORE = {
     await page.mouse.up(); await page.waitForTimeout(50);
     assert.equal(await page.locator('.select-marquee').count(), 0);
     assert.equal(await selected(), 3);
+    // 끌어도 브라우저가 악보 글자(음표·쉼표 글꼴)를 텍스트로 선택하지 않음 (파란 막대가 생기지 않음)
+    const browserSelection = () => page.evaluate(() => window.getSelection().toString());
+    assert.equal(await browserSelection(), '', 'no browser text selection after marquee drag');
+    const paper = await page.locator('.score-paper').boundingBox();
+    await page.mouse.move(paper.x + 6, paper.y + 6); await page.mouse.down();   // 종이 여백에서 시작해 악보를 가로지름
+    await page.mouse.move(paper.x + paper.width - 20, paper.y + paper.height - 6, { steps: 8 }); await page.mouse.up();
+    assert.equal(await browserSelection(), '', 'no browser text selection when dragging from the paper margin');
+    assert.equal(await selected(), 3, 'margin drag does not change the note selection');
     // Ctrl+끌기 = 4번째 음을 더함
     await page.keyboard.down('Control');
     await page.mouse.move(n4.x - 10, n4.y - 10); await page.mouse.down();

@@ -237,6 +237,11 @@ body {
   padding: 20px 28px 4px;
   background: var(--page);
   border: 1px solid var(--line);
+  /* 끌어서 구간·음을 고를 때 브라우저가 악보 글자(음표·쉼표·음자리표는 글꼴 글자)를 텍스트로 선택하지 않게.
+     휴대폰에서 길게 누를 때 뜨는 복사 메뉴도 막음 */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* 원곡 튜토리얼: 악보 줄과 같은 폭, 높이는 화면에 맞춤 */

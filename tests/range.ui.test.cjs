@@ -67,6 +67,7 @@ const assert = require('assert');
     const c4 = await colCenter();
     await page.mouse.move(c1.x, c1.y); await page.mouse.down(); await page.mouse.move(c3.x, c3.y, { steps: 6 }); await page.mouse.up();
     { const rt = await rangeText(); assert.equal(rt, '선택 3박', 'drag selects 3 columns: ' + rt + ' c1=' + JSON.stringify(c1) + ' c3=' + JSON.stringify(c3)); }
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), '', 'range drag does not select score glyphs as text');
     // 선택한 채로 입력 길이를 바꿔도 구간은 그대로. 그다음 Shift+→는 새 길이(8분)만큼 늘어남
     const box = await page.locator('.score-range').first().boundingBox();
     await key('-');
