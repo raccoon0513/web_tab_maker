@@ -40,6 +40,7 @@
                  .selected-note          선택한 음 (.selected-note-box TAB 숫자 바탕, .fret-text 그 숫자,
                                          .selected-note-head 오선보 음표 머리 표시)
            .tutorial-view          튜토 화면 (.tutorial-canvas)
+           .select-marquee         선택 모드에서 끌어서 만드는 네모 (걸린 음이 선택됨)
            .playhead               재생 위치 세로선
      .statusbar              아래쪽 상태 줄 + 건반
        .status-row             상태 줄
@@ -259,6 +260,15 @@ body {
   /* 숫자는 IBM Plex에서, 숫자가 아닌 음악 기호(꼬리 등)는 글자마다 Bravura로 넘어감 */
   font-family: 'IBM Plex Sans Condensed', 'Arial Narrow', Bravura, sans-serif;
   font-weight: 600;
+}
+
+/* 선택 모드에서 끌어서 만드는 네모 (화면 좌표에 고정) */
+.select-marquee {
+  position: fixed;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  pointer-events: none;
+  z-index: 5;
 }
 
 .playhead {

@@ -446,6 +446,20 @@ export default function TabEditor() {
     setRangeAnchor(null);
     setCursor(pos);
   };
+  // 선택 모드 마우스: hits = [{ mIndex, time, id }]. additive(Ctrl)면 지금 선택에 더하고, toggle(클릭)이면 이미 있던 음은 뺌
+  const handleSelectNotes = (hits, { additive = false, toggle = false } = {}) => {
+    const all = collectAllNotes(score);
+    const keyOf = (n) => `${n.mIndex}|${n.time}|${n.id}`;
+    const order = new Map(all.map((n, i) => [keyOf(n), i]));
+    const found = hits.map(h => all[order.get(keyOf(h))]).filter(Boolean);
+    if (!additive) { setSelectedNotes(found); return; }
+    setSelectedNotes(prev => {
+      const map = new Map(prev.map(n => [keyOf(n), n]));
+      found.forEach(n => { if (toggle && map.has(keyOf(n))) map.delete(keyOf(n)); else map.set(keyOf(n), n); });
+      return [...map.values()].sort((a, b) => (order.get(keyOf(a)) ?? 0) - (order.get(keyOf(b)) ?? 0));
+    });
+  };
+
   // 악보 끌기: 누른 열부터 끈 열까지 구간 선택
   const handleDragRange = (anchor, head) => {
     setRangeAnchor(anchor);
@@ -2030,6 +2044,8 @@ export default function TabEditor() {
             range={inputRange}
             onPickPosition={handlePickPosition}
             onDragRange={handleDragRange}
+            selectable={editorMode === 'SELECT'}
+            onSelectNotes={handleSelectNotes}
             engravingRef={engravingRef}
             lineElsRef={lineElsRef}
           />
@@ -2117,6 +2133,8 @@ export default function TabEditor() {
             <h3>선택 모드 (<kbd>`</kbd>로 들어가고 나옴)</h3>
             <table><tbody>
               <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>다음/이전 노트 선택, <kbd>Shift</kbd>와 함께 누르면 여러 개 선택</td></tr>
+              <tr><td>음 클릭 / <kbd>Ctrl</kbd>+클릭</td><td>그 음만 선택 / 선택에 넣거나 빼기. 빈 곳을 클릭하면 선택 풀기</td></tr>
+              <tr><td>끌기 / <kbd>Ctrl</kbd>+끌기</td><td>네모에 걸린 음 선택 / 지금 선택에 더하기 (오선보와 TAB 어느 쪽에 걸려도 됨)</td></tr>
               <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>반음씩 올리고 내리기 (자리가 없으면 다른 줄로)</td></tr>
               <tr><td><kbd>Shift</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></td><td>한 옥타브 올리고 내리기</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></td><td>같은 음을 다른 줄로 옮기기</td></tr>

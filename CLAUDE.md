@@ -20,7 +20,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 30개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 31개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -111,6 +111,9 @@ Note    = { pitch, string?, sustain? }  또는  { string, mute: true }
   비트 길이는 기존 것 유지 + 더 긴 붙인 음은 sustain. 붙임줄은 새 이름. 다른 순간이면 새 비트(겹쳐도 됨, 건반 입력과 같은 규칙).
   D = 구간 끝에 같은 길이 자리를 만들고 복제, 복제한 쪽을 선택(다시 누르면 이어서). D는 클립보드를 바꾸지 않음. 브라우저 Ctrl+D(즐겨찾기)는 막음.
   선택 모드의 복사·붙여넣기는 아직 없음 (붙일 자리를 정하기 애매해서 나중에 논의).
+- **선택 모드 마우스**: 음 클릭 = 그 음만, Ctrl+클릭 = 넣거나 빼기, 빈 곳 클릭 = 풀기(클릭 반경 9px).
+  끌기 = 네모(`.select-marquee`, 화면 좌표 fixed)에 걸린 음, Ctrl+끌기 = 더하기. 오선보 머리와 TAB 숫자 중 어느 쪽이 걸려도 그 음(중복 제거).
+  고른 뒤에는 기존 키(↑↓, Ctrl+↑↓, 길이, 지우기)를 그대로 씀. 처리는 ScoreView(좌표)와 App `handleSelectNotes`.
 - **되돌리기 / 다시 하기**: Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y (입력·선택·기호 모드). score·instrument가 바뀔 때 바뀌기 전 { score, instrument, cursor }를
   쌓음(최근 100번, `undoStackRef`). 음 편집·붙여넣기·박자표·악기 전환·원곡 변환·파일 열기·새 악보 모두 포함, BPM은 제외.
   커서가 끝을 넘어 빈 마디만 늘어난 변화는 쌓지 않음. 되돌리면 커서는 편집 직전 자리, 선택은 풀림, 재생 중이면 멈춤. 새로고침하면 기록은 사라짐.

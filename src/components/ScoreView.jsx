@@ -2,11 +2,13 @@
 //
 // 입력 모드 마우스: 클릭 = 커서 옮기기, Shift+클릭 = 커서에서 그 자리까지 구간 선택,
 // 끌기 = 누른 자리부터 끈 자리까지 구간 선택 (다음 줄로 넘어가도 이어짐). 4px 넘게 움직여야 끌기로 봄.
+// 선택 모드 마우스: 음 클릭 = 그 음만 선택, Ctrl+클릭 = 넣거나 빼기, 빈 곳 클릭 = 선택 풀기,
+// 끌기 = 네모(.select-marquee)에 걸린 음 선택, Ctrl+끌기 = 지금 선택에 더함. 오선보 머리나 TAB 숫자 어느 쪽에 걸려도 그 음.
 //
 // 좌표는 모두 notation.js의 engrave 결과에서 가져온다. 그래서 오선보만, 둘 다, TAB만 세 가지 보기에서
 // 커서·선택·클릭·재생 진행 바가 같은 코드로 동작한다.
 
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Renderer } from 'vexflow/bravura';
 import { engrave, timeToX, xToTime } from '../lib/notation';
 import { buildMeasureStarts } from '../lib/scoreModel';
@@ -14,6 +16,7 @@ import { buildMeasureStarts } from '../lib/scoreModel';
 const CURSOR_HALF_WIDTH = 9;
 const CURSOR_MARGIN = 7; // 줄 위아래로 넘치는 정도
 const DRAG_THRESHOLD = 4; // 이만큼(px) 움직여야 끌기
+const HIT_RADIUS = 9;     // 음을 클릭으로 고를 때 이만큼(px) 안이면 그 음
 
 // 테마 색을 CSS 변수에서 읽어 VexFlow에 넘김 (VexFlow는 색을 직접 받아야 함)
 //   el: 악보 안의 요소. 테마는 .app의 data-theme로 정해지므로 문서 루트가 아니라 그 안에서 읽어야
@@ -40,8 +43,10 @@ export const findMeasure = (engraving, mIndex) => {
 };
 
 export default function ScoreView({
-  score, view, tieInfo, theme, notation, cursor, range, selectedNotes, step, clickable, onPickPosition, onDragRange, engravingRef, lineElsRef,
+  score, view, tieInfo, theme, notation, cursor, range, selectedNotes, step, clickable, onPickPosition, onDragRange,
+  selectable, onSelectNotes, engravingRef, lineElsRef,
 }) {
+  const [marquee, setMarquee] = useState(null); // 선택 모드 끌기 네모 { left, top, width, height } (화면 좌표)
   const engraving = useMemo(() => engrave(score, view, tieInfo, theme, notation), [score, view, tieInfo, theme, notation]);
   const measureStarts = useMemo(() => buildMeasureStarts(score), [score]);
   const overlayRefs = useRef([]);
@@ -103,13 +108,50 @@ export default function ScoreView({
     return { mIndex: m.mIndex, time: Math.floor(time / step) * step };
   };
 
+  // 화면에 보이는 모든 음의 점 (오선보 머리, TAB 숫자) → 화면 좌표. 같은 음이 두 번 나올 수 있음 (둘 다 보기)
+  const notePoints = () => {
+    const pts = [];
+    engraving.lines.forEach((line, li) => {
+      const el = overlayRefs.current[li];
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      line.measures.forEach((m) => m.events.forEach((ev) => ev.notes.forEach((n) => {
+        const hit = { mIndex: m.mIndex, time: ev.time, id: n.id };
+        if (n.staffY != null && ev.staffX != null) pts.push({ ...hit, x: r.left + ev.staffX, y: r.top + n.staffY });
+        if (n.tabY != null && ev.tabX != null) pts.push({ ...hit, x: r.left + ev.tabX, y: r.top + n.tabY });
+      })));
+    });
+    return pts;
+  };
+  const uniqueHits = (pts) => {
+    const seen = new Map();
+    pts.forEach((p) => seen.set(`${p.mIndex}|${p.time}|${p.id}`, { mIndex: p.mIndex, time: p.time, id: p.id }));
+    return [...seen.values()];
+  };
+  const rectOf = (d, e) => ({
+    left: Math.min(d.x, e.clientX), top: Math.min(d.y, e.clientY),
+    width: Math.abs(e.clientX - d.x), height: Math.abs(e.clientY - d.y),
+  });
+
   const handlePointerDown = (e, li) => {
-    if (!clickable || e.button !== 0) return;
+    if (e.button !== 0) return;
+    if (selectable) {
+      dragRef.current = { x: e.clientX, y: e.clientY, li, moved: false, select: true, additive: e.ctrlKey || e.metaKey };
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      return;
+    }
+    if (!clickable) return;
     dragRef.current = { x: e.clientX, y: e.clientY, li, moved: false, anchor: posAt(e.clientX, e.clientY, li, true) };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const handlePointerMove = (e) => {
     const d = dragRef.current;
+    if (d && d.select) {
+      if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
+      d.moved = true;
+      setMarquee(rectOf(d, e));
+      return;
+    }
     if (!d || !d.anchor) return;
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
     d.moved = true;
@@ -119,6 +161,26 @@ export default function ScoreView({
   const handlePointerUp = (e) => {
     const d = dragRef.current;
     dragRef.current = null;
+    if (d && d.select) {
+      setMarquee(null);
+      if (!onSelectNotes) return;
+      if (d.moved) {
+        // 네모 안에 들어온 음 (점 둘레로 조금 넉넉하게)
+        const r = rectOf(d, e);
+        const pad = 4;
+        const inside = notePoints().filter((p) => p.x >= r.left - pad && p.x <= r.left + r.width + pad && p.y >= r.top - pad && p.y <= r.top + r.height + pad);
+        onSelectNotes(uniqueHits(inside), { additive: d.additive });
+      } else {
+        // 클릭: 가장 가까운 음 하나 (없으면 빈 곳 클릭)
+        let best = null;
+        notePoints().forEach((p) => {
+          const dist = Math.hypot(p.x - e.clientX, p.y - e.clientY);
+          if (dist <= HIT_RADIUS && (!best || dist < best.dist)) best = { ...p, dist };
+        });
+        onSelectNotes(best ? uniqueHits([best]) : [], { additive: d.additive, toggle: true });
+      }
+      return;
+    }
     if (!d || d.moved) return;
     const pos = posAt(e.clientX, e.clientY, d.li, false);
     if (pos) onPickPosition(pos, { shift: e.shiftKey });
@@ -140,11 +202,11 @@ export default function ScoreView({
             ref={(el) => { overlayRefs.current[li] = el; }}
             width={line.width}
             height={line.height}
-            style={{ cursor: clickable ? 'pointer' : 'default', touchAction: 'none' }}
+            style={{ cursor: clickable || selectable ? 'pointer' : 'default', touchAction: 'none' }}
             onPointerDown={(e) => handlePointerDown(e, li)}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            onPointerCancel={() => { dragRef.current = null; }}
+            onPointerCancel={() => { dragRef.current = null; setMarquee(null); }}
           >
             {line.measures.map((m) => {
               const [y0, y1] = measureSpanY(m);
@@ -215,6 +277,8 @@ export default function ScoreView({
           </svg>
         </div>
       ))}
+      {/* 선택 모드 끌기 네모: 여러 줄에 걸칠 수 있어 화면 좌표로 그림 */}
+      {marquee && <div className="select-marquee" style={marquee} />}
     </>
   );
 }
