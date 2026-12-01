@@ -20,7 +20,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 31개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 32개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -42,6 +42,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/components/ScoreView.jsx` | 악보 화면. VexFlow 그림 위에 커서·선택·클릭용 SVG를 겹침 |
 | `src/lib/tutorial.js`, `src/components/PianoRoll.jsx` | 튜토(Synthesia식 떨어지는 막대) 계산과 화면 (canvas) |
 | `src/components/KeyboardPanel.jsx` | 아래 화면 건반 + 옥타브 바 (입력 모드에서만) |
+| `src/components/FretboardPanel.jsx` | 아래 기타 지판 (TAB 입력 모드에서만): 클릭 입력, 현재 줄, 커서 자리 음 |
 | `src/lib/midiImport.js` | MIDI 파일 → 원곡 데이터 (`@tonejs/midi`), 줄마다 채널인 기타 MIDI 알아보기 |
 | `src/lib/midiToScore.js` | 원곡 → 피아노/기타 악보 (퀀타이즈, 마디 나누기, 붙임줄, 줄·뮤트 넘기기) |
 | `src/lib/midiExport.js` | 악보 → MIDI 파일 (기타는 줄마다 채널) |
@@ -68,7 +69,7 @@ Note    = { pitch, string?, sustain? }  또는  { string, mute: true }
   줄 정보 트랙(`hasStrings`)이면 원곡 음에도 `string`, `mute`가 있음.
 - 옛 형식(v1, v2)은 불러올 때 자동 변환. 읽을 수 없는 저장 데이터는 `tabEditorScore.unreadable`로 백업.
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
-  `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`.
+  `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`.
 
 ## 지금까지 정한 것 (기능별)
 
@@ -99,7 +100,8 @@ Note    = { pitch, string?, sustain? }  또는  { string, mute: true }
 - 화면 건반(한 줄, 컴퓨터 키 글자 없음, C 이름만): 클릭하면 입력하고 커서 전진, Ctrl+클릭은 커서 그대로(화음 쌓기).
 - 길이: 상태 줄의 음표 그림 버튼(16분~온음표 + 점), 단축키 `-` `=` `\`.
 - 한 음도 못 넣으면(범위 밖, 빈 줄 없음) 악보도 커서도 그대로.
-- **구간 선택(입력 모드)**: Shift+←/→(한 열 = 입력 길이 한 칸), 악보 끌기, Shift+클릭. 시작 열(`rangeAnchor`)과 커서 열을 모두 포함.
+- **구간 선택(입력 모드)**: Shift+←/→(한 열 = 입력 길이 한 칸), 악보 끌기, Shift+클릭. 시작 열(`rangeAnchor`, 고른 순간의 길이로 고정)과
+  움직이는 경계선(`rangeEdge`, 절대 tick)으로 저장. 선택한 뒤 입력 길이를 바꿔도 구간은 그대로, Shift+←/→는 경계선을 지금 입력 길이만큼 옮김.
   그냥 ←/→, 클릭, 음 입력, 모드 전환, Esc로 풀림. 상태 줄에 "선택 N박". 클릭 영역은 커서 막대가 보이는 자리와 같음(막대 왼쪽 끝부터 그 열).
 - **Backspace**: 음만 지우고 자리 유지(구간이 없으면 커서 자리 음, 붙임줄이면 묶음 전체).
   **Delete**: 지우고 뒤의 음을 그만큼 앞으로 당김(구간이 없으면 커서 자리 음의 길이, 빈자리면 다음 음 전까지 최대 한 열).
@@ -111,9 +113,18 @@ Note    = { pitch, string?, sustain? }  또는  { string, mute: true }
   비트 길이는 기존 것 유지 + 더 긴 붙인 음은 sustain. 붙임줄은 새 이름. 다른 순간이면 새 비트(겹쳐도 됨, 건반 입력과 같은 규칙).
   D = 구간 끝에 같은 길이 자리를 만들고 복제, 복제한 쪽을 선택(다시 누르면 이어서). D는 클립보드를 바꾸지 않음. 브라우저 Ctrl+D(즐겨찾기)는 막음.
   선택 모드의 복사·붙여넣기는 아직 없음 (붙일 자리를 정하기 애매해서 나중에 논의).
+- **TAB 입력 모드** (툴바 `입력 / 선택 / TAB 입력`, `]`로 들어가고 나옴, 기타만. 예전 "기호" 모드를 합침):
+  ↑↓ 현재 줄(TAB 위 `.tab-string-cursor`), 숫자 = 현재 줄의 프렛(음 높이 = 개방현 + 프렛으로 저장), X = 뮤트.
+  0.8초(`TWO_DIGIT_MS`) 안에 이어 치면 두 자리(24까지). 같은 자리 다른 줄은 그대로라 줄을 옮겨 가며 치면 화음.
+  커서 자리에 비트가 있으면 그 비트(붙임줄이면 묶음 전체)에서 그 줄을 바꾸고, 없으면 입력 길이로 새 비트(`pasteAt` 재사용, 마디 넘으면 붙임줄).
+  자동 전진은 상태 줄 토글(`.advance-toggle`, 기본 꺼짐, 브라우저에 기억). 켜져 있으면 1·2를 친 뒤 두 번째 숫자를 기다렸다 전진.
+  Backspace = 현재 줄의 음만(구간이 있으면 입력 모드처럼 구간), Delete·←→·구간·Ctrl+C/X/V/D·길이(- = \)는 입력 모드와 같음(↑↓는 줄 이동).
+  아래에는 건반 대신 지판(`FretboardPanel`): 칸 클릭 = 그 줄·프렛 입력(+자동 전진), Ctrl+클릭 = 전진 없음. TAB 줄 클릭으로도 줄을 고름.
+  오선보만 보기에서 들어가면 "둘 다"로 바꿈. 실시간 녹음은 건반 입력 모드에서만.
 - **선택 모드 마우스**: 음 클릭 = 그 음만, Ctrl+클릭 = 넣거나 빼기, 빈 곳 클릭 = 풀기(클릭 반경 9px).
   끌기 = 네모(`.select-marquee`, 화면 좌표 fixed)에 걸린 음, Ctrl+끌기 = 더하기. 오선보 머리와 TAB 숫자 중 어느 쪽이 걸려도 그 음(중복 제거).
   고른 뒤에는 기존 키(↑↓, Ctrl+↑↓, 길이, 지우기)를 그대로 씀. 처리는 ScoreView(좌표)와 App `handleSelectNotes`.
+  여러 음을 옮길 때 확인 소리는 가장 앞 열(가장 이른 마디·위치)의 음만 냄 (한꺼번에 울리면 너무 큼, `applyNoteMoves`).
 - **되돌리기 / 다시 하기**: Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y (입력·선택·기호 모드). score·instrument가 바뀔 때 바뀌기 전 { score, instrument, cursor }를
   쌓음(최근 100번, `undoStackRef`). 음 편집·붙여넣기·박자표·악기 전환·원곡 변환·파일 열기·새 악보 모두 포함, BPM은 제외.
   커서가 끝을 넘어 빈 마디만 늘어난 변화는 쌓지 않음. 되돌리면 커서는 편집 직전 자리, 선택은 풀림, 재생 중이면 멈춤. 새로고침하면 기록은 사라짐.
@@ -163,7 +174,7 @@ Note    = { pitch, string?, sustain? }  또는  { string, mute: true }
    - 둘 다라면 직접 입력·표시를 먼저, 자동 인식은 다음 단계로 (고칠 수단이 먼저 있어야 함).
    - 그리기는 VexFlow `ChordSymbol` (위첨자 지원). 정할 것: 어디에 보일지(TAB 위, 큰보표 위, 튜토), 코드 다이어그램(운지표)은 나중.
    - 데이터 위치와 입력 방법은 아직 안 정함 (예: 마디에 `chords: [{ time, symbol }]`).
-2. Guitar Pro식 TAB 입력 (TAB 위에서 줄을 고르고 숫자로 프렛 입력).
+2. ~~Guitar Pro식 TAB 입력~~ (끝남: TAB 입력 모드). 다음 후보: TAB 모드에 주법 기호 키(h 해머링, p 풀링, s 슬라이드, b 벤딩).
 3. **기타 편곡 (배치 개선은 끝남, 다음은 편곡)**: 배치 전에 칠 수 없는 음을 칠 수 있게 바꾸기.
    옥타브 옮기기(E2 아래 베이스 등), 화음 줄이기(멜로디·베이스 지키고 겹친 옥타브부터), 넓은 손 모양 정리, 바꾼 곳 표시.
    정할 것: 바꾼 음을 화면에 표시할지(다른 색), 원래 음을 기억할지. 자세히 논의 후 시작.

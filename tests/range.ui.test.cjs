@@ -67,6 +67,18 @@ const assert = require('assert');
     const c4 = await colCenter();
     await page.mouse.move(c1.x, c1.y); await page.mouse.down(); await page.mouse.move(c3.x, c3.y, { steps: 6 }); await page.mouse.up();
     { const rt = await rangeText(); assert.equal(rt, '선택 3박', 'drag selects 3 columns: ' + rt + ' c1=' + JSON.stringify(c1) + ' c3=' + JSON.stringify(c3)); }
+    // 선택한 채로 입력 길이를 바꿔도 구간은 그대로. 그다음 Shift+→는 새 길이(8분)만큼 늘어남
+    const box = await page.locator('.score-range').first().boundingBox();
+    await key('-');
+    assert.equal(await rangeText(), '선택 3박', 'length change keeps range');
+    const box2 = await page.locator('.score-range').first().boundingBox();
+    assert.ok(Math.abs(box.width - box2.width) < 1 && Math.abs(box.x - box2.x) < 1, 'range drawn in the same place');
+    await key('Shift+ArrowRight');
+    assert.equal(await rangeText(), '선택 3.5박', 'extends by the new length');
+    await key('Shift+ArrowLeft');
+    assert.equal(await rangeText(), '선택 3박');
+    await key('=');
+    assert.equal(await rangeText(), '선택 3박');
     // 클릭(끌지 않음)은 커서만 옮기고 선택을 풂
     await page.mouse.click(c4.x, c4.y);
     assert.equal(await rangeText(), '');

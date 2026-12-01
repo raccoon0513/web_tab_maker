@@ -8,6 +8,7 @@ import { VIEW_STAFF, VIEW_BOTH, VIEW_TAB, DEFAULT_NOTATION, pitchLabel, timeToX 
 import ScoreView, { findMeasure, measureSpanY } from './components/ScoreView';
 import PianoRoll from './components/PianoRoll';
 import KeyboardPanel from './components/KeyboardPanel';
+import FretboardPanel from './components/FretboardPanel';
 import { buildScoreTimeline, measureTime, measureAt } from './lib/tutorial';
 import { sourceToScore, GRID_CHOICES, DEFAULT_GRID } from './lib/midiToScore';
 import { scoreToMidi, MUTE_CHANNEL } from './lib/midiExport';
@@ -20,12 +21,12 @@ import {
 } from './lib/audio';
 import {
   TPQ, DURATION_STEPS, TIME_SIG_DENOMINATORS, MAX_TIME_SIG_NUM,
-  getTimeSig, timeSigLength, beatUnitTicks, measureLength, measureLengthAt, timeSigAt,
+  getTimeSig, timeSigLength, beatUnitTicks, measureLengthAt, timeSigAt,
   makeMeasure, createEmptyScore, cloneScore, ensureMeasures,
   buildMeasureStarts, toAbs, fromAbs, moveCursor, splitSpanByMeasures,
   loadScoreData, serializeScore, formatBeats,
 } from './lib/scoreModel';
-import { STANDARD_TUNING as TUNING, LOWEST_PITCH, noteOnString, lowestFretString, noteId, findNoteById } from './lib/guitar';
+import { STANDARD_TUNING as TUNING, LOWEST_PITCH, STRING_COUNT, MAX_FRET, noteOnString, lowestFretString, noteId, findNoteById, fretOf } from './lib/guitar';
 import { assignStrings } from './lib/stringPlacement';
 import { PIANO_LOWEST, PIANO_HIGHEST } from './lib/tutorial';
 
@@ -87,12 +88,12 @@ const loadTheme = () => {
 const MODES = [
   { id: 'INPUT', label: '입력', key: '`' },
   { id: 'SELECT', label: '선택', key: '`' },
-  { id: 'SYMBOL', label: '기호', key: ']' },
+  { id: 'TAB', label: 'TAB 입력', key: ']' },
 ];
 const MODE_HINTS = {
   INPUT: '건반으로 음 입력, Ctrl+←→ 옥타브',
   SELECT: '↑↓ 음정, Ctrl+↑↓ 줄 이동, -/= 길이',
-  SYMBOL: '1~6 해당 줄에 뮤트(X)',
+  TAB: '숫자 = 프렛, ↑↓ 줄, X 뮤트',
 };
 
 const loadEq = () => {
@@ -141,6 +142,8 @@ const PIANO_MAP = {
 
 // 입력 옥타브: 아랫줄(Z) 첫 키가 C 몇인지. PIANO_MAP은 C3 기준
 const OCTAVE_STORAGE_KEY = 'tabEditorOctave';
+const TAB_ADVANCE_STORAGE_KEY = 'tabEditorTabAdvance';
+const TWO_DIGIT_MS = 800; // TAB 입력: 이 시간 안에 두 번째 숫자를 치면 두 자리 프렛 (1 → 2 = 12)
 const DEFAULT_OCTAVE = 3;
 const MIN_OCTAVE = 1;
 const MAX_OCTAVE = 6;
@@ -324,13 +327,22 @@ export default function TabEditor() {
       setCacheFull(true);
     }
   }, [score, bpm, source, instrument]);
-  const [editorMode, setEditorMode] = useState('INPUT'); // 'INPUT', 'SELECT', 'SYMBOL'
+  const [editorMode, setEditorMode] = useState('INPUT'); // 'INPUT'(건반), 'SELECT', 'TAB'(TAB 숫자 입력)
   const [selectedNotes, setSelectedNotes] = useState([]); // 선택된 노트 배열: [{ mIndex, time, id, string, pitch }] (id: guitar.js noteId)
   const [isDebugMode, setIsDebugMode] = useState(false); // 박자 시각화 토글
   
   const [cursor, setCursor] = useState({ mIndex: 0, time: 0 });
+  // TAB 입력 모드: 현재 줄(1 = 가장 가는 줄), 숫자를 치면 커서가 저절로 다음 자리로 갈지(토글, 브라우저에 기억)
+  const [tabString, setTabString] = useState(1);
+  const [tabAdvance, setTabAdvance] = useState(() => { try { return localStorage.getItem(TAB_ADVANCE_STORAGE_KEY) === '1'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem(TAB_ADVANCE_STORAGE_KEY, tabAdvance ? '1' : '0'); } catch { /* 저장 불가 환경 */ } }, [tabAdvance]);
+  const pendingFretRef = useRef(null); // 두 자리 프렛을 기다리는 첫 숫자 { digit, at, pos, string, nextPos, timer }
   // 입력 모드의 구간 선택: 시작한 열(rangeAnchor)부터 커서가 있는 열까지. null이면 선택 없음
-  const [rangeAnchor, setRangeAnchor] = useState(null);
+  //   시작 열은 고른 순간의 입력 길이로 고정(rangeAnchor.len), 반대쪽은 움직이는 경계선(rangeEdge, 절대 tick).
+  //   구간 = [min(시작 열 앞, 경계선), max(시작 열 뒤, 경계선)). 선택한 뒤 입력 길이를 바꿔도 구간은 그대로이고,
+  //   Shift+←→는 경계선을 지금 입력 길이만큼 옮김
+  const [rangeAnchor, setRangeAnchor] = useState(null); // { mIndex, time, len }
+  const [rangeEdge, setRangeEdge] = useState(0);
   const [durIdx, setDurIdx] = useState(2); 
   const [isDotted, setIsDotted] = useState(false);
   const [status, setStatus] = useState(null); // 상태 줄 메시지 { text, isError }
@@ -430,17 +442,32 @@ export default function TabEditor() {
 
   // 입력 모드 구간 선택 [start, end) 절대 tick: 시작한 열과 커서가 있는 열을 모두 포함
   const inputRange = useMemo(() => {
-    if (!rangeAnchor || editorMode !== 'INPUT') return null;
+    if (!rangeAnchor || (editorMode !== 'INPUT' && editorMode !== 'TAB')) return null;
     const a = toAbs(score, rangeAnchor.mIndex, rangeAnchor.time);
-    const h = toAbs(score, cursor.mIndex, cursor.time);
-    return { start: Math.min(a, h), end: Math.max(a, h) + currentStep };
-  }, [rangeAnchor, editorMode, score, cursor, currentStep]);
+    return { start: Math.min(a, rangeEdge), end: Math.max(a + rangeAnchor.len, rangeEdge) };
+  }, [rangeAnchor, rangeEdge, editorMode, score]);
+
+  // 구간 시작: pos 열(len 길이)에서 시작하고, 경계선은 그 열의 뒤
+  const startRangeAt = (pos, len = currentStep) => {
+    setRangeAnchor({ mIndex: pos.mIndex, time: pos.time, len });
+    setRangeEdge(toAbs(score, pos.mIndex, pos.time) + len);
+  };
+  // 시작 열에서 head 열까지 (끌기, Shift+클릭): head가 시작 열 뒤면 head 열의 끝, 앞이면 head 열의 앞이 경계선
+  const extendRangeTo = (anchor, head) => {
+    const a = toAbs(score, anchor.mIndex, anchor.time);
+    const h = toAbs(score, head.mIndex, head.time);
+    setRangeEdge(h >= a ? h + currentStep : h);
+    setCursor(head);
+  };
 
   // 악보 클릭: 커서 옮기기. Shift+클릭은 커서(또는 선택 시작 열)에서 그 자리까지 구간 선택
   const handlePickPosition = (pos, { shift } = {}) => {
-    if (shift && editorMode === 'INPUT') {
-      if (!rangeAnchor) setRangeAnchor(cursor);
-      setCursor(pos);
+    cancelPendingFret();
+    if (editorMode === 'TAB' && pos.string) setTabString(pos.string);
+    if (shift && (editorMode === 'INPUT' || editorMode === 'TAB')) {
+      const anchor = rangeAnchor || cursor;
+      if (!rangeAnchor) setRangeAnchor({ mIndex: cursor.mIndex, time: cursor.time, len: currentStep });
+      extendRangeTo(anchor, pos);
       return;
     }
     setRangeAnchor(null);
@@ -462,8 +489,8 @@ export default function TabEditor() {
 
   // 악보 끌기: 누른 열부터 끈 열까지 구간 선택
   const handleDragRange = (anchor, head) => {
-    setRangeAnchor(anchor);
-    setCursor(head);
+    setRangeAnchor({ mIndex: anchor.mIndex, time: anchor.time, len: currentStep });
+    extendRangeTo(anchor, head);
   };
 
   // JSON 파일로 내보내기
@@ -582,7 +609,7 @@ export default function TabEditor() {
       unplaced = placed.unplaced;
     } else {
       setScore(result.measures);
-      if (editorMode === 'SYMBOL') setEditorMode('INPUT'); // 피아노에는 기호(뮤트) 모드가 없음
+      if (editorMode === 'TAB') setEditorMode('INPUT'); // 피아노에는 TAB 입력이 없음
     }
     setBpm(result.bpm);
     setInstrument(target);
@@ -634,7 +661,7 @@ export default function TabEditor() {
     if (playbackState !== 'STOPPED') handleStop();
     setSelectedNotes([]);
     if (next === 'piano') {
-      if (editorMode === 'SYMBOL') setEditorMode('INPUT');
+      if (editorMode === 'TAB') setEditorMode('INPUT');
       setInstrument('piano');
       showStatus("피아노로 바꿨습니다. 음 범위와 개수 제한이 없고, 큰보표로 봅니다.");
       return;
@@ -651,6 +678,8 @@ export default function TabEditor() {
   const changeMode = (next) => {
     if (next === editorMode) return;
     setRangeAnchor(null);
+    cancelPendingFret();
+    if (next === 'TAB' && view === VIEW_STAFF) setView(VIEW_BOTH); // TAB 입력은 TAB이 보여야 함
     if (next === 'SELECT') {
       const allNotes = collectAllNotes(score);
       if (allNotes.length > 0) {
@@ -1296,7 +1325,10 @@ export default function TabEditor() {
   // 계획한 이동을 악보에 적용하고, 옮긴 노트를 바로 들려줌
   const applyNoteMoves = (moves) => {
     const now = getAudioCtx().currentTime;
-    moves.forEach(({ note }) => (note.mute ? playPercussiveMute(now) : playTone(note.pitch, now, 0.4)));
+    // 확인 소리는 가장 앞 열(가장 이른 마디·위치)의 음만 (여러 열을 한꺼번에 울리면 소리가 너무 큼)
+    const first = moves.reduce((f, { sel }) => (!f || sel.mIndex < f.mIndex || (sel.mIndex === f.mIndex && sel.time < f.time) ? sel : f), null);
+    moves.filter(({ sel }) => sel.mIndex === first.mIndex && sel.time === first.time)
+      .forEach(({ note }) => (note.mute ? playPercussiveMute(now) : playTone(note.pitch, now, 0.4)));
 
     setSelectedNotes(moves.map(({ sel, note }) => ({ ...sel, id: noteId(note), string: note.string, pitch: note.pitch, mute: !!note.mute })));
     setScore(prev => {
@@ -1473,31 +1505,119 @@ export default function TabEditor() {
   };
 
   
-  // 2. 기호 모드 (SYMBOL) 컨트롤러
-  const handleSymbolModeInput = (e) => {
-    if (isPiano) return; // 뮤트(X)는 기타 줄 기호
-    const key = e.key;
-    // 숫자 1~6을 누르면 해당 줄에 뮤트(X) 기호 추가
-    if (['1', '2', '3', '4', '5', '6'].includes(key)) {
-      const stringNum = parseInt(key, 10);
-      setScore(prev => {
-        const newScore = cloneScore(prev);
-        ensureMeasures(newScore, cursor.mIndex);
-        const cMeasure = newScore[cursor.mIndex];
+  // 2. TAB 입력 모드 (Guitar Pro처럼 TAB 위에서 줄을 고르고 숫자로 프렛)
+  //   ↑↓ 줄, 숫자 = 현재 줄의 프렛 (0.8초 안에 이어 치면 두 자리, 24까지), X = 뮤트.
+  //   같은 자리의 다른 줄 음은 그대로라 줄을 옮겨 가며 치면 화음. 자동 전진(토글)이 켜져 있으면 치고 나서 다음 자리로.
+  //   커서 자리에 비트가 있으면 그 비트(붙임줄이면 묶음 전체)에 넣고, 없으면 입력 길이로 새 비트 (마디를 넘으면 붙임줄).
+  const cancelPendingFret = () => {
+    const pending = pendingFretRef.current;
+    if (pending && pending.timer) clearTimeout(pending.timer);
+    pendingFretRef.current = null;
+  };
 
-        // 마디 끝을 넘지 않도록 길이 제한
-        const duration = Math.min(currentStep, measureLength(cMeasure) - cursor.time);
-        let beat = cMeasure.beats.find(b => b.time === cursor.time);
-        if (!beat) {
-          beat = { time: cursor.time, duration, notes: [] };
-          cMeasure.beats.push(beat);
-        }
-
-        // 그 줄에 있던 음은 뮤트로 바뀜
-        beat.notes = [...beat.notes.filter(n => n.string !== stringNum), { string: stringNum, mute: true }];
-        return newScore;
-      });
+  // spec: { fret } 또는 { mute: true }. at: 넣을 자리. 반환: 넣은 뒤의 { score, nextPos }
+  const placeOnString = (string, spec, { at = cursor, advance = false } = {}) => {
+    const note = spec.mute ? { string, mute: true } : { pitch: TUNING[string] + spec.fret, string };
+    const beatHere = score[at.mIndex] && score[at.mIndex].beats.find(b => b.time === at.time);
+    let next;
+    if (beatHere) {
+      const tieId = beatHere.tieId;
+      next = score.map((m, mi) => ({
+        ...m,
+        beats: m.beats.map(b => {
+          const target = (mi === at.mIndex && b.time === at.time) || (tieId && b.tieId === tieId);
+          return target ? { ...b, notes: [...b.notes.filter(n => n.string !== string), { ...note }] } : b;
+        }),
+      }));
+    } else {
+      const abs = toAbs(score, at.mIndex, at.time);
+      next = pasteAt(score, abs, { length: currentStep, items: [{ offset: 0, beat: { time: 0, duration: currentStep, notes: [note] } }] }, { isPiano: false });
     }
+    const nextPos = moveCursor(next, at, currentStep);
+    if (advance && nextPos.mIndex >= next.length) next = ensureMeasures(cloneScore(next), nextPos.mIndex);
+    setScore(next);
+    setRangeAnchor(null);
+    if (advance) setCursor(nextPos);
+    const now = getAudioCtx().currentTime;
+    if (note.mute) playPercussiveMute(now); else playTone(note.pitch, now, 0.4);
+    return { score: next, nextPos };
+  };
+
+  // 숫자 하나: 바로 넣고, 두 자리가 될 수 있으면(1, 2) 잠깐 기다림. 자동 전진이면 기다리는 동안 커서를 넘기지 않음
+  const typeFretDigit = (d) => {
+    const now = Date.now();
+    const pending = pendingFretRef.current;
+    if (pending && pending.string === tabString && now - pending.at <= TWO_DIGIT_MS && pending.digit * 10 + d <= MAX_FRET) {
+      cancelPendingFret();
+      placeOnString(tabString, { fret: pending.digit * 10 + d }, { at: pending.pos, advance: tabAdvance });
+      return;
+    }
+    let at = cursor;
+    if (pending) {
+      // 이어지지 않는 숫자: 기다리던 전진을 먼저 끝내고 그다음 자리에 새로 넣음
+      if (pending.timer && tabAdvance) at = pending.nextPos;
+      cancelPendingFret();
+    }
+    const mayContinue = d >= 1 && d * 10 <= MAX_FRET;
+    const wait = tabAdvance && mayContinue;
+    const { nextPos } = placeOnString(tabString, { fret: d }, { at, advance: tabAdvance && !wait });
+    const entry = { digit: d, at: now, pos: at, string: tabString, nextPos, timer: null };
+    if (wait) {
+      setCursor(at);
+      entry.timer = setTimeout(() => {
+        if (pendingFretRef.current !== entry) return;
+        pendingFretRef.current = null;
+        setScore(prev => (nextPos.mIndex >= prev.length ? ensureMeasures(cloneScore(prev), nextPos.mIndex) : prev));
+        setCursor(nextPos);
+      }, TWO_DIGIT_MS);
+    }
+    pendingFretRef.current = mayContinue ? entry : null;
+  };
+
+  // 현재 줄의 음만 지움 (Backspace, 구간 선택이 없을 때). 비트가 비면 비트도 지우고 자리는 그대로
+  const removeOnString = (string) => {
+    const beatHere = score[cursor.mIndex] && score[cursor.mIndex].beats.find(b => b.time === cursor.time);
+    if (!beatHere || !beatHere.notes.some(n => n.string === string)) return;
+    const tieId = beatHere.tieId;
+    setScore(score.map((m, mi) => ({
+      ...m,
+      beats: m.beats
+        .map(b => ((mi === cursor.mIndex && b.time === cursor.time) || (tieId && b.tieId === tieId)
+          ? { ...b, notes: b.notes.filter(n => n.string !== string) } : b))
+        .filter(b => b.notes.length > 0),
+    })));
+  };
+
+  // 반환: 이 모드에서 처리했으면 true (아니면 입력 모드와 같은 처리로 넘김)
+  const handleTabModeInput = (e) => {
+    if (isPiano || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      setTabString(s => Math.min(STRING_COUNT, Math.max(1, s + (e.key === 'ArrowDown' ? 1 : -1))));
+      return true;
+    }
+    if (/^[0-9]$/.test(e.key) && !e.shiftKey) {
+      e.preventDefault();
+      if (!e.repeat) typeFretDigit(Number(e.key));
+      return true;
+    }
+    if (e.key.toLowerCase() === 'x' && !e.shiftKey) {
+      placeOnString(tabString, { mute: true }, { advance: tabAdvance });
+      return true;
+    }
+    if (e.key === 'Backspace' && !inputRange) {
+      e.preventDefault();
+      removeOnString(tabString);
+      return true;
+    }
+    return false;
+  };
+
+  // 지판 클릭: 그 줄이 현재 줄이 되고 그 프렛을 입력. Ctrl+클릭은 자동 전진하지 않음
+  const handleFretPick = (string, fret, keepCursor) => {
+    cancelPendingFret();
+    setTabString(string);
+    placeOnString(string, { fret }, { advance: tabAdvance && !keepCursor });
   };
 
   // --- 되돌리기 / 다시 하기 ---
@@ -1593,8 +1713,8 @@ export default function TabEditor() {
       const len = end - start;
       const next = duplicateRange(score, start, end, opts);
       setScore(next);
-      setRangeAnchor(fromAbs(next, end));
-      setCursor(fromAbs(next, end + len - currentStep));
+      startRangeAt(fromAbs(next, end), len);
+      setCursor(fromAbs(next, end));
       showStatus(`${formatBeats(len)}박을 바로 뒤에 복제했습니다.`);
     }
   };
@@ -1626,7 +1746,7 @@ export default function TabEditor() {
     // 튜토에서는 악보가 안 보이므로 편집 키를 막음
     if (isTutorialView) return;
 
-    // Ctrl+Z 되돌리기, Ctrl+Shift+Z / Ctrl+Y 다시 하기 (입력·선택·기호 모드 모두)
+    // Ctrl+Z 되돌리기, Ctrl+Shift+Z / Ctrl+Y 다시 하기 (입력·선택·TAB 입력 모드 모두)
     if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
       e.preventDefault();
       if (e.key.toLowerCase() === 'y' || e.shiftKey) handleRedo();
@@ -1644,8 +1764,8 @@ export default function TabEditor() {
     }
     if (e.key === ']') {
       e.preventDefault();
-      if (isPiano) { showStatus("기호(뮤트 X)는 기타 악보에서만 씁니다.", true); return; }
-      changeMode(editorMode === 'SYMBOL' ? 'INPUT' : 'SYMBOL');
+      if (isPiano) { showStatus("TAB 입력은 기타 악보에서만 씁니다.", true); return; }
+      changeMode(editorMode === 'TAB' ? 'INPUT' : 'TAB');
       return;
     }
 
@@ -1654,12 +1774,13 @@ export default function TabEditor() {
       handleSelectModeInput(e);
       return;
     }
-    if (editorMode === 'SYMBOL') {
-      handleSymbolModeInput(e);
-      return;
+    // TAB 입력 모드 전용 키(숫자, ↑↓, X, 현재 줄 Backspace). 나머지(←→, 구간, 복사, Delete)는 입력 모드와 같이 아래에서
+    if (editorMode === 'TAB') {
+      if (!/^[0-9]$/.test(e.key)) cancelPendingFret();
+      if (handleTabModeInput(e)) return;
     }
 
-    // 입력 모드: 음 입력과 커서 이동
+    // 입력 모드(+ TAB 입력 공용): 음 입력과 커서 이동
     const key = e.key.toLowerCase();
     
     // 화면 스크롤 방지
@@ -1668,8 +1789,9 @@ export default function TabEditor() {
     // Ctrl(맥은 Cmd)을 누르고 있으면 명령 키: 건반 입력으로 쓰지 않음 (Ctrl+C의 C가 E3로 들어가지 않게)
     const mod = e.ctrlKey || e.metaKey;
 
-    // Ctrl + ← →: 입력 옥타브 옮기기
+    // Ctrl + ← →: 입력 옥타브 옮기기 (건반 입력 모드에서만)
     if (mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      if (editorMode !== 'INPUT') return;
       const next = Math.min(MAX_OCTAVE, Math.max(MIN_OCTAVE, octave + (e.key === 'ArrowRight' ? 1 : -1)));
       if (next !== octave) setOctave(next);
       else showStatus(`옥타브는 C${MIN_OCTAVE} ~ C${MAX_OCTAVE} 사이에서 바꿀 수 있습니다.`, true);
@@ -1686,19 +1808,24 @@ export default function TabEditor() {
 
     // Shift + ← →: 구간 선택을 한 열씩 늘리고 줄임 (처음 누르면 지금 커서 열에서 시작)
     if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-      if (!rangeAnchor) setRangeAnchor(cursor);
-      if (e.key === 'ArrowRight') {
-        const next = moveCursor(score, cursor, currentStep);
-        setScore(prev => (next.mIndex >= prev.length ? ensureMeasures(cloneScore(prev), next.mIndex) : prev));
-        setCursor(next);
-      } else {
-        setCursor(moveCursor(score, cursor, -currentStep));
-      }
+      // 경계선을 지금 입력 길이만큼 옮김 (처음이면 커서 열에서 시작해 누른 쪽으로 한 열)
+      const c = toAbs(score, cursor.mIndex, cursor.time);
+      const right = e.key === 'ArrowRight';
+      const anchorAbs = rangeAnchor ? toAbs(score, rangeAnchor.mIndex, rangeAnchor.time) : c;
+      const anchorEnd = rangeAnchor ? anchorAbs + rangeAnchor.len : c + currentStep;
+      const from = rangeAnchor ? rangeEdge : (right ? anchorEnd : anchorAbs);
+      const edge = Math.max(0, from + (right ? currentStep : -currentStep));
+      if (!rangeAnchor) setRangeAnchor({ mIndex: cursor.mIndex, time: cursor.time, len: currentStep });
+      setRangeEdge(edge);
+      // 커서는 움직이는 쪽 끝 열에
+      const next = fromAbs(score, edge > anchorAbs ? Math.max(anchorAbs, edge - currentStep) : edge);
+      setScore(prev => (fromAbs(prev, edge).mIndex >= prev.length ? ensureMeasures(cloneScore(prev), fromAbs(prev, edge).mIndex) : prev));
+      setCursor(next);
       return;
     }
     if (e.key === 'Escape') { setRangeAnchor(null); return; }
 
-    if (PIANO_MAP[key] !== undefined && !e.repeat) {
+    if (editorMode === 'INPUT' && PIANO_MAP[key] !== undefined && !e.repeat) {
       // 녹음 모드일 때 첫 건반을 누른 순간의 "정확한 시간"을 측정하여 퀀타이즈(스냅)
       if (playbackState === 'RECORDING' && chordAccumulatorRef.current.size === 0) {
         // 사용자는 출력 지연만큼 늦게 들리는 메트로놈에 맞춰 누르므로 지연을 빼고 계산
@@ -1724,8 +1851,9 @@ export default function TabEditor() {
     }
 
     // - / = 또는 ↓ / ↑: 입력 길이 조절
-    if (key === '-' || e.key === 'ArrowDown') setDurIdx(p => Math.max(0, p - 1));
-    if (key === '=' || e.key === 'ArrowUp') setDurIdx(p => Math.min(DURATION_STEPS.length - 1, p + 1));
+    const durationKeys = editorMode === 'INPUT'; // TAB 입력에서 ↑↓는 줄 이동
+    if (key === '-' || (durationKeys && e.key === 'ArrowDown')) setDurIdx(p => Math.max(0, p - 1));
+    if (key === '=' || (durationKeys && e.key === 'ArrowUp')) setDurIdx(p => Math.min(DURATION_STEPS.length - 1, p + 1));
     if (key === '\\') setIsDotted(p => !p);
 
     // Backspace: 음만 지우고 자리는 남김. Delete: 지운 만큼 뒤의 음을 앞으로 당김
@@ -1769,7 +1897,7 @@ export default function TabEditor() {
       setRangeAnchor(null);
       setCursor(moveCursor(score, cursor, -currentStep));
     }
-  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, inputRange]);
+  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view]);
 
   const handleKeyUp = useCallback((e) => {
     const key = e.key.toLowerCase();
@@ -1823,7 +1951,7 @@ export default function TabEditor() {
         <div id="toolbar-modes" className="tool-group">
           <div className="toggle-group" role="group" aria-label="편집 모드">
             {MODES.map(m => (
-              <button key={m.id} aria-pressed={editorMode === m.id} onClick={() => changeMode(m.id)} disabled={isTutorialView || (isPiano && m.id === 'SYMBOL')}
+              <button key={m.id} aria-pressed={editorMode === m.id} onClick={() => changeMode(m.id)} disabled={isTutorialView || (isPiano && m.id === 'TAB')}
                 title={`${m.label} 모드 (${m.key})`}>{m.label}</button>
             ))}
           </div>
@@ -2040,7 +2168,8 @@ export default function TabEditor() {
             cursor={cursor}
             selectedNotes={selectedNotes}
             step={currentStep}
-            clickable={editorMode === 'INPUT'}
+            clickable={editorMode === 'INPUT' || editorMode === 'TAB'}
+            tabString={editorMode === 'TAB' ? tabString : null}
             range={inputRange}
             onPickPosition={handlePickPosition}
             onDragRange={handleDragRange}
@@ -2068,8 +2197,15 @@ export default function TabEditor() {
           <span className="status-cell">모드 <b>{MODES.find(m => m.id === editorMode).label}</b></span>
           <span className="status-cell">{MODE_HINTS[editorMode]}</span>
           {editorMode === 'INPUT' && <span className="status-cell">옥타브 <b>C{octave}</b> <kbd>Ctrl</kbd>+<kbd>←</kbd><kbd>→</kbd></span>}
+          {editorMode === 'TAB' && <span className="status-cell">줄 <b>{tabString}번</b> <kbd>↑</kbd><kbd>↓</kbd></span>}
+          {editorMode === 'TAB' && (
+            <span className="status-cell">
+              <button className="tool-button advance-toggle" aria-pressed={tabAdvance} onClick={() => setTabAdvance(v => !v)}
+                title="켜면 숫자나 지판으로 음을 넣은 뒤 커서가 저절로 다음 자리로 감">자동 전진</button>
+            </span>
+          )}
           {/* 입력 길이: 음표 그림으로 지금 길이를 보여줌 (단축키 - = \ 와 같은 상태) */}
-          {editorMode === 'INPUT' && (
+          {(editorMode === 'INPUT' || editorMode === 'TAB') && (
             <span className="status-cell length-cell">
               길이
               <span className="toggle-group length-buttons" role="group" aria-label="입력 길이">
@@ -2104,6 +2240,12 @@ export default function TabEditor() {
             usableRange={isPiano ? null : GUITAR_RANGE}
             onKeyPress={handleScreenKeyPress} onKeyRelease={handleScreenKeyRelease}
           />
+        )}
+        {/* 기타 지판: TAB 입력 모드에서만 (건반 자리). 커서 자리 비트의 음을 점으로 */}
+        {!isTutorialView && editorMode === 'TAB' && (
+          <FretboardPanel currentString={tabString} onPick={handleFretPick}
+            notesAtCursor={((score[cursor.mIndex] && score[cursor.mIndex].beats.find(b => b.time === cursor.time)) || { notes: [] })
+              .notes.filter(n => n.string != null).map(n => ({ string: n.string, fret: fretOf(n) }))} />
         )}
       </div>
 
@@ -2144,9 +2286,16 @@ export default function TabEditor() {
               <tr><td><kbd>Del</kbd> <kbd>Backspace</kbd></td><td>선택한 노트 지우기</td></tr>
             </tbody></table>
 
-            <h3>기호 모드 (<kbd>]</kbd>로 들어가고 나옴)</h3>
+            <h3>TAB 입력 모드 (<kbd>]</kbd>로 들어가고 나옴, 기타만)</h3>
             <table><tbody>
-              <tr><td><kbd>1</kbd> ~ <kbd>6</kbd></td><td>해당 줄에 뮤트(X)</td></tr>
+              <tr><td><kbd>↑</kbd> <kbd>↓</kbd>, TAB 줄 클릭</td><td>현재 줄 바꾸기 (TAB 위 작은 네모)</td></tr>
+              <tr><td><kbd>0</kbd> ~ <kbd>9</kbd></td><td>현재 줄의 커서 자리에 그 프렛. 0.8초 안에 이어 치면 두 자리 (1 → 2 = 12프렛, 24까지). 같은 자리 다른 줄은 그대로라 줄을 옮겨 가며 치면 화음</td></tr>
+              <tr><td><kbd>X</kbd></td><td>현재 줄에 뮤트</td></tr>
+              <tr><td>자동 전진 버튼</td><td>켜면 음을 넣은 뒤 커서가 다음 자리로 (1, 2를 치면 두 번째 숫자를 기다렸다가)</td></tr>
+              <tr><td>지판 클릭 / <kbd>Ctrl</kbd>+클릭</td><td>그 줄·프렛을 입력 / 자동 전진 없이</td></tr>
+              <tr><td><kbd>Backspace</kbd></td><td>현재 줄의 음만 지움 (선택 구간이 있으면 구간의 음을 지우고 자리는 그대로)</td></tr>
+              <tr><td><kbd>Del</kbd></td><td>입력 모드와 같음: 지우고 뒤의 음을 앞으로 당김</td></tr>
+              <tr><td><kbd>-</kbd> <kbd>=</kbd>, <kbd>←</kbd> <kbd>→</kbd>, 구간 선택, <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd>/<kbd>D</kbd></td><td>입력 모드와 같음</td></tr>
             </tbody></table>
 
             <h3>보기</h3>
@@ -2169,7 +2318,7 @@ export default function TabEditor() {
 
             <h3>되돌리기</h3>
             <table><tbody>
-              <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>되돌리기 (입력·선택·기호 모드 모두, 최근 100번). 커서는 그 편집 직전 자리로</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>되돌리기 (입력·선택·TAB 입력 모드 모두, 최근 100번). 커서는 그 편집 직전 자리로</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>다시 하기</td></tr>
             </tbody></table>
 

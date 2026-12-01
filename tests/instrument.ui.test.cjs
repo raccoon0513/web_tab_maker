@@ -18,9 +18,9 @@ const assert = require('assert');
   assert.equal((await notesAt(0, 0)).length, 0);
   assert.ok(/위치\s*1마디 1박/.test(await page.textContent('.statusbar')), 'blocked input keeps cursor');
 
-  // 피아노로: TAB·둘 다 꺼짐, 큰보표, 높은음/큰보표 스위치 없음, 기호 모드 꺼짐
+  // 피아노로: TAB·둘 다 꺼짐, 큰보표, 높은음/큰보표 스위치 없음, TAB 입력 모드 꺼짐
   await page.click('button:text-is("피아노")'); await page.waitForTimeout(100);
-  assert.ok(await page.isDisabled('button:text-is("TAB")') && await page.isDisabled('button:text-is("둘 다")') && await page.isDisabled('button:text-is("기호")'));
+  assert.ok(await page.isDisabled('button:text-is("TAB")') && await page.isDisabled('button:text-is("둘 다")') && await page.isDisabled('button:text-is("TAB 입력")'));
   assert.ok(!(await page.isVisible('button:text-is("큰보표")')) && await page.isVisible('select[aria-label="큰보표 나누는 음"]'));
   assert.equal(await page.locator('.vf-layer .vf-tabstave').count(), 0); assert.ok(await page.locator('.vf-layer .vf-stave').count() >= 2);
   assert.equal((await saved()).instrument, 'piano');

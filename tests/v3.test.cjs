@@ -56,9 +56,9 @@ const notesAt = (d, mi, t) => [...d.measures[mi].beats.find(b => b.time === t).n
   assert.deepEqual(notesAt(await read(page), 0, 0), [{ pitch: 63, string: 2 }, { pitch: 58, string: 3 }]);
   await key('`');
 
-  // 7) 기호 모드: 그 줄에 있던 음이 뮤트로 바뀜
+  // 7) TAB 입력 모드: 4번 줄로 가서 X → 그 줄에 있던 음이 뮤트로 바뀜
   await fresh([M(1, [{ time: 0, duration: 48, notes: [{ pitch: 50, string: 4 }, { pitch: 55, string: 3 }] }])]);
-  await key(']'); await key('4'); await key(']');
+  await key(']'); await key('ArrowDown'); await key('ArrowDown'); await key('ArrowDown'); await key('x'); await key(']');
   assert.deepEqual(notesAt(await read(page), 0, 0), [{ pitch: 55, string: 3 }, { string: 4, mute: true }]);
 
   // 8) 입력: 빈 줄 중 가장 낮은 프렛 (C4 두 번 → 2번줄 1프렛, 3번줄 5프렛)

@@ -43,7 +43,7 @@ export const findMeasure = (engraving, mIndex) => {
 };
 
 export default function ScoreView({
-  score, view, tieInfo, theme, notation, cursor, range, selectedNotes, step, clickable, onPickPosition, onDragRange,
+  score, view, tieInfo, theme, notation, cursor, range, tabString, selectedNotes, step, clickable, onPickPosition, onDragRange,
   selectable, onSelectNotes, engravingRef, lineElsRef,
 }) {
   const [marquee, setMarquee] = useState(null); // 선택 모드 끌기 네모 { left, top, width, height } (화면 좌표)
@@ -105,7 +105,15 @@ export default function ScoreView({
     }
     // 커서 막대는 열의 시작 위치를 가운데로 그려지므로, 막대 왼쪽 끝부터 그 열로 봄
     const time = Math.min(Math.max(0, xToTime(m, x + CURSOR_HALF_WIDTH)), m.len - 1);
-    return { mIndex: m.mIndex, time: Math.floor(time / step) * step };
+    const pos = { mIndex: m.mIndex, time: Math.floor(time / step) * step };
+    // TAB 줄 근처를 눌렀으면 그 줄 (TAB 입력 모드에서 현재 줄로 씀)
+    if (m.tabLines) {
+      const y = clientY - el.getBoundingClientRect().top;
+      const [top, bottom] = m.tabLines;
+      const gap = (bottom - top) / 5;
+      if (y >= top - gap / 2 && y <= bottom + gap / 2) pos.string = Math.min(6, Math.max(1, Math.round((y - top) / gap) + 1));
+    }
+    return pos;
   };
 
   // 화면에 보이는 모든 음의 점 (오선보 머리, TAB 숫자) → 화면 좌표. 같은 음이 두 번 나올 수 있음 (둘 다 보기)
@@ -231,6 +239,15 @@ export default function ScoreView({
                         style={{ fill: 'var(--accent-soft)', stroke: 'var(--accent)', strokeOpacity: 0.5 }} />
                     );
                   })()}
+
+                  {/* TAB 입력 모드의 현재 줄: 커서 자리 TAB 줄 위 작은 네모 */}
+                  {cursorHere && tabString && m.tabLines && (
+                    <rect className="tab-string-cursor"
+                      x={timeToX(m, cursor.time) - CURSOR_HALF_WIDTH + 1}
+                      y={m.tabLines[0] + ((m.tabLines[1] - m.tabLines[0]) / 5) * (tabString - 1) - 7}
+                      width={CURSOR_HALF_WIDTH * 2 - 2} height={14} rx={2}
+                      style={{ fill: 'none', stroke: 'var(--accent)', strokeWidth: 1.5 }} />
+                  )}
 
                   {/* 커서: 다음 음이 들어갈 자리 */}
                   {cursorHere && (

@@ -26,7 +26,7 @@ const assert = require('assert');
   await page.keyboard.press('`');
   assert.equal(await page.$eval('button[title^="입력 모드"]', e => e.getAttribute('aria-pressed')), 'true');
   // 상태 줄 오류 메시지
-  await page.click('button[title^="기호 모드"]'); await page.click('button[title^="입력 모드"]');
+  await page.click('button[title^="TAB 입력 모드"]'); await page.click('button[title^="입력 모드"]');
   await page.click('button[title^="선택 모드"]'); await page.keyboard.press('ArrowDown');
   for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowDown');
   const msg = await page.$eval('.status-message', e => ({ t: e.textContent, err: e.classList.contains('error') }));

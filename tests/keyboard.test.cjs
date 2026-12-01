@@ -76,7 +76,7 @@ const assert = require('assert');
   assert.equal(await page.locator('.key-panel').count(), 0);
   await page.keyboard.press('Shift+ArrowRight');
   assert.equal(await page.evaluate(() => localStorage.getItem('tabEditorOctave')), '3');
-  await page.click('button:text-is("기호")'); assert.equal(await page.locator('.key-panel').count(), 0);
+  await page.click('button:text-is("TAB 입력")'); assert.equal(await page.locator('.key-panel').count(), 0); assert.equal(await page.locator('.fret-panel').count(), 1);
   await page.click('button:text-is("입력")'); assert.equal(await page.locator('.key-panel').count(), 1);
   // 피아노면 기타 범위 흐림 없음
   assert.equal(await page.locator('.octave-out-of-range').count(), 2);

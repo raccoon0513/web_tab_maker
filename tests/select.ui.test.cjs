@@ -20,6 +20,15 @@ const SCORE = {
   for (const theme of ['light', 'dark']) {
     const page = await b.newPage({ viewport: { width: 1440, height: 900 } });
     page.on('pageerror', e => errs.push(e.message));
+    // 소리 개수 세기: 음 하나를 낼 때마다 만들어지는 오실레이터·버퍼 소리를 셈
+    await page.addInitScript(() => {
+      window.__sounds = 0;
+      const osc = AudioContext.prototype.createOscillator;
+      const buf = AudioContext.prototype.createBufferSource;
+      AudioContext.prototype.createOscillator = function (...a) { window.__sounds += 1; return osc.apply(this, a); };
+      AudioContext.prototype.createBufferSource = function (...a) { window.__sounds += 1; return buf.apply(this, a); };
+    });
+    const soundsDuring = async (fn) => { await page.evaluate(() => { window.__sounds = 0; }); await fn(); await page.waitForTimeout(80); return page.evaluate(() => window.__sounds); };
     await page.goto(BASE_URL);
     await page.evaluate(([s, t]) => { localStorage.clear(); localStorage.setItem('tabEditorScore', s); localStorage.setItem('tabEditorTheme', t); }, [JSON.stringify(SCORE), theme]);
     await page.reload(); await page.waitForTimeout(200);
@@ -62,11 +71,15 @@ const SCORE = {
     await page.keyboard.up('Control'); await page.waitForTimeout(50);
     assert.equal(await selected(), 4);
 
-    // 고른 음 모두 반음 올리기 → 되돌리기
-    await page.keyboard.press('ArrowUp'); await page.waitForTimeout(80);
+    // 고른 음 모두 반음 올리기 → 되돌리기. 확인 소리는 가장 앞 열의 음 하나만 (음 하나를 옮길 때와 같은 개수)
+    const fourSounds = await soundsDuring(() => page.keyboard.press('ArrowUp'));
     assert.deepEqual(await pitches(), [61, 63, 65, 66]);
     await page.keyboard.press('Control+z'); await page.waitForTimeout(80);
     assert.deepEqual(await pitches(), [60, 62, 64, 65]);
+    await page.mouse.click(n2.x, n2.y); await page.waitForTimeout(50);
+    const oneSound = await soundsDuring(() => page.keyboard.press('ArrowUp'));
+    assert.ok(oneSound > 0, 'moving a note plays it');
+    assert.equal(fourSounds, oneSound, `4 columns moved → only the first column sounds (${fourSounds} vs ${oneSound})`);
     await page.close();
   }
   console.log(errs.join('\n') || 'select mode mouse UI tests passed'); await b.close();

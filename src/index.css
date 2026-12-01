@@ -9,7 +9,7 @@
      .toolbar                위쪽 도구 줄 (두 줄)
        .toolbar-break          도구 줄을 두 줄로 나누는 자리
        .tool-group             도구 묶음 하나 (아래 id로 구분)
-         #toolbar-modes          입력 / 선택 / 기호
+         #toolbar-modes          입력 / 선택 / TAB 입력
          #toolbar-playback       재생, 녹음, 정지, 메트로놈
          #toolbar-tempo          BPM, 박자 (.time-sig-slash = 분자/분모 사이 /)
          #toolbar-edit-length    1박으로, 다음 노트까지 (선택 모드)
@@ -36,6 +36,7 @@
                  .measure-number         마디 번호
                  .score-cursor           커서: 다음 음이 들어갈 자리 (반투명 파란 막대)
                  .score-range            입력 모드 선택 구간 (커서 막대가 여러 열로 넓어진 것)
+                 .tab-string-cursor      TAB 입력 모드의 현재 줄 (커서 자리 TAB 줄 위 작은 네모)
                  .unplaced-mark          기타로 칠 수 없는 음 (TAB 위 빨간 ?)
                  .selected-note          선택한 음 (.selected-note-box TAB 숫자 바탕, .fret-text 그 숫자,
                                          .selected-note-head 오선보 음표 머리 표시)
@@ -44,12 +45,17 @@
            .playhead               재생 위치 세로선
      .statusbar              아래쪽 상태 줄 + 건반
        .status-row             상태 줄
-         .status-cell            칸 하나 (.length-cell = 입력 길이 버튼 칸, .range-cell = 선택 구간 길이)
+         .status-cell            칸 하나 (.length-cell = 입력 길이 버튼 칸, .range-cell = 선택 구간 길이,
+                                 .advance-toggle = TAB 입력 자동 전진 버튼)
          .status-message         오른쪽 안내 문구
        .key-panel              화면 건반 (입력 모드에서만)
          .octave-bar             옥타브 바 (.octave-window 칠 수 있는 범위, .octave-out-of-range 기타 음역 밖,
                                  .octave-tick C마다 눈금, .octave-tick-label 그 이름)
          .piano-keys             건반 한 줄 (.white-key, .black-key, .down = 눌림)
+       .fret-panel             기타 지판 (TAB 입력 모드에서만, 건반 자리)
+         .fretboard              줄 6 × 프렛 0~24 칸 (.fret-cell, .is-open 개방현 칸, .is-current-string 현재 줄)
+                                 (.fret-string-line 줄, .fret-dot 커서 자리의 음, .fret-mute 뮤트 X, .fret-inlay 자개 점)
+         .fret-numbers           프렛 번호 줄 (.fret-number, .is-marked 점 있는 프렛)
      .help-backdrop          단축키 안내 창 뒤 배경
        .help-dialog            단축키 안내 창
    ─────────────────────────────────────────────────────────────────────────── */
@@ -422,6 +428,76 @@ kbd {
 .piano-keys .off { opacity: 0.35; pointer-events: none; }
 
 /* 옥타브 바: 피아노 88건반 전체, 밝은 칸 = 지금 칠 수 있는 범위 */
+/* 기타 지판: 개방현 칸 + 24프렛. 칸 가운데를 지나는 선이 줄, 칸 오른쪽 테두리가 프렛 */
+.fret-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 0 10px;
+  overflow-x: auto;
+}
+.fretboard {
+  display: grid;
+  grid-template-columns: 34px repeat(24, 44px);
+  grid-auto-rows: 22px;
+  background: var(--chrome-3);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  user-select: none;
+  touch-action: none;
+}
+.fret-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-right: 2px solid var(--line);
+  cursor: pointer;
+}
+.fret-cell.is-open { border-right: 4px solid var(--ink); }
+.fret-cell:hover { background: var(--accent-soft); }
+.fret-cell.is-current-string { background: var(--accent-soft); }
+.fret-string-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--staff);
+  pointer-events: none;
+}
+.fret-dot {
+  position: relative;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+}
+.fret-mute { position: relative; font-weight: 700; color: var(--text); pointer-events: none; }
+.fret-inlay {
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--line);
+  z-index: 1;
+  pointer-events: none;
+}
+.fret-numbers { display: grid; grid-template-columns: 34px repeat(24, 44px); }
+.fret-number { text-align: center; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fret-number.is-marked { color: var(--text); font-weight: 700; }
+
 .octave-bar {
   position: relative;
   height: 22px;

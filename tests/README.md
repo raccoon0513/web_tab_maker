@@ -15,7 +15,7 @@ npx playwright install chromium
 ## 실행
 
 ```
-npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 31개 → 요약)
+npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 32개 → 요약)
 npm test -- keyboard grand   # 이름에 keyboard 또는 grand가 들어간 것만
 npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드를 안 고쳤을 때)
 ```
@@ -67,7 +67,8 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `instrument.ui.test.cjs` | 기타/피아노 전환, 빨간 음 |
 | `blocked.test.cjs` | 막힌 입력은 커서 그대로 |
 | `clipboard.ui.test.cjs` | 입력 모드 Ctrl+C·X·V·D (Ctrl+C의 C가 건반으로 들어가지 않음) |
-| `select.ui.test.cjs` | 선택 모드 마우스: 음 클릭, Ctrl+클릭, 빈 곳 클릭, 끌기 네모, Ctrl+끌기, 고른 음 옮기고 되돌리기 |
+| `tab.ui.test.cjs` | TAB 입력 모드: ↑↓ 줄, 숫자 프렛(두 자리), X, 현재 줄 Backspace, 자동 전진, 지판 클릭, TAB 줄 클릭, Delete, 되돌리기 |
+| `select.ui.test.cjs` | 선택 모드 마우스: 음 클릭, Ctrl+클릭, 빈 곳 클릭, 끌기 네모, Ctrl+끌기, 고른 음 옮기고 되돌리기, 옮길 때 소리는 가장 앞 열만 |
 | `undo.ui.test.cjs` | 되돌리기·다시 하기: 입력, Delete, 붙여넣기, 선택 모드 편집, 악기 전환. 빈 마디만 늘어난 건 기록 안 함 |
 | `range.ui.test.cjs` | 입력 모드 구간 선택(Shift+←→, 끌기, Shift+클릭), Backspace와 Delete |
 | `keyboard.test.cjs` | 옥타브(Ctrl+←→, 바 클릭·끌기), Ctrl+건반 키는 입력 안 됨, 화면 건반 클릭, 길이 버튼 |
