@@ -63,7 +63,8 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 - 작업 트리 깨끗함. 테스트 36개 통과.
 - **기타 편곡 1·2단계 끝** (솔로 핑거스타일). 실제 곡에서 찾은 다음 개선 후보(멜로디 옥타브 내리기, 피아노 줄기 보완)는 `CLAUDE.md` 다음 할 일 3번.
 - 시험용 실제 곡: 비공개 저장소 `tab_song_box`의 `midi/` (Into the Blue Sky, ヤニねこ OP 피아노 편곡). 사이트 "MIDI 가져오기"로 열어 볼 수 있음.
-- **배포 안 됨**: 위 작업은 사이트(GitHub Pages)에 아직 없다. 배포는 `npm run deploy` (사용자 요청 시).
+- **배포됨 (2026-12-02)**: `83d673c`(기타 편곡 2단계)까지 사이트에 있다 (gh-pages `d737271`, https://raccoon0513.github.io/web_tab_maker/).
+  그 뒤 작업은 다시 `npm run deploy` (사용자 요청 시).
 - `npx eslint src`의 오류 9개는 **원래 있던 것**(App.jsx 5개: setState in effect 2, 안 쓰는 변수 3 / ScoreView.jsx 3개 / PianoRoll.jsx 1개: 그리는 중 ref 읽기). 새로 만들지 않도록만 주의.
 - 발표 자료(4주차 PPT 8장)는 `Claude outputs/`(git 제외)에만 있다. 다른 컴퓨터에는 없다.
 
