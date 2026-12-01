@@ -28,6 +28,7 @@ import {
 } from './lib/scoreModel';
 import { STANDARD_TUNING as TUNING, LOWEST_PITCH, STRING_COUNT, MAX_FRET, noteOnString, lowestFretString, noteId, findNoteById, fretOf } from './lib/guitar';
 import { assignStrings } from './lib/stringPlacement';
+import { arrangeForGuitar } from './lib/guitarArrange';
 import { PIANO_LOWEST, PIANO_HIGHEST } from './lib/tutorial';
 
 // --- 상수 모음 ---
@@ -245,7 +246,7 @@ const SourcePanel = ({ source, onClear, convertTrackIds, onToggleTrack, grid, on
         <button className="tool-button source-convert" onClick={() => onConvert('piano')} disabled={convertTrackIds.length === 0}
           title="체크한 트랙을 합쳐 피아노 악보로 만듦 (지금 악보를 덮어씀)">피아노 악보로 변환</button>
         <button className="tool-button source-convert" onClick={() => onConvert('guitar')} disabled={convertTrackIds.length === 0}
-          title="체크한 트랙을 합쳐 기타 악보로 만듦. 줄 정보가 있는 음은 그 줄 그대로, 없는 음은 자동 배치 (지금 악보를 덮어씀)">기타 악보로 변환</button>
+          title="체크한 트랙을 합쳐 기타 악보로 만듦. 줄 정보가 있는 음은 그 줄 그대로, 없는 음은 칠 수 있게 정리해 배치 (지금 악보를 덮어씀)">기타 악보로 변환</button>
         <button className="tool-button" onClick={onClear}>원곡 지우기</button>
       </div>
       <table className="source-tracks">
@@ -594,7 +595,12 @@ export default function TabEditor() {
   useEffect(() => { setConvertTrackIds(defaultConvertTracks(source)); }, [source]);
   const toggleConvertTrack = (id) => setConvertTrackIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
 
-  // target: 'piano' | 'guitar'. 기타는 줄 정보가 있는 음은 그대로, 없는 음은 assignStrings로 자동 배치
+  // 기타 편곡 결과 안내 (옮긴 음은 보라색으로 보임)
+  const arrangeSummary = ({ moved, dropped }) =>
+    `칠 수 있게 옥타브를 옮긴 음 ${moved}개(보라색), 뺀 음 ${dropped}개`;
+
+  // target: 'piano' | 'guitar'. 기타는 편곡(arrangeForGuitar)까지: 줄 정보가 있는 음은 그대로,
+  // 없는 음은 음역을 맞추고 손에 맞게 배치 (칠 수 없는 음은 옥타브를 옮기거나 뺌)
   const handleConvertSource = (target) => {
     if (!source || convertTrackIds.length === 0) return;
     const label = target === 'guitar' ? '기타' : '피아노';
@@ -602,11 +608,10 @@ export default function TabEditor() {
     if (hasContent && !window.confirm(`지금 악보를 원곡에서 만든 ${label} 악보로 바꿀까요? 지금 악보는 사라집니다.`)) return;
     if (playbackState !== 'STOPPED') handleStop();
     const result = sourceToScore(source, { trackIds: convertTrackIds, grid: convertGrid, instrument: target });
-    let unplaced = 0;
+    let arranged = null;
     if (target === 'guitar') {
-      const placed = assignStrings(result.measures);
-      setScore(placed.measures);
-      unplaced = placed.unplaced;
+      arranged = arrangeForGuitar(result.measures);
+      setScore(arranged.measures);
     } else {
       setScore(result.measures);
       if (editorMode === 'TAB') setEditorMode('INPUT'); // 피아노에는 TAB 입력이 없음
@@ -615,12 +620,29 @@ export default function TabEditor() {
     setInstrument(target);
     setSelectedNotes([]);
     setCursor({ mIndex: 0, time: 0 });
+    const notes = [];
+    if (arranged && (arranged.moved > 0 || arranged.dropped > 0)) notes.push(arrangeSummary(arranged));
     const warnings = [];
-    if (unplaced > 0) warnings.push(`기타로 칠 수 없는 음 ${unplaced}개는 빨간색으로 표시했습니다`);
     if (result.tempoChanges > 0) warnings.push(`곡 중간의 템포 변화 ${result.tempoChanges}번은 반영되지 않았습니다 (악보는 BPM 하나)`);
+    const extra = [...notes, ...warnings];
     showStatus(`${label} 악보로 변환했습니다: 음 ${result.noteCount}개, ${result.measures.length}마디, BPM ${result.bpm}`
-      + warnings.map(w => `. ${w}`).join('') + (warnings.length ? '.' : ''),
+      + extra.map(w => `. ${w}`).join('') + (extra.length ? '.' : ''),
       warnings.length > 0);
+  };
+
+  // 지금 기타 악보를 기타로 칠 수 있게 정리 (편곡 1단계). 되돌리기 가능
+  const handleArrangeGuitar = () => {
+    if (isPiano) return;
+    if (!hasPitchedNotes) { showStatus("정리할 음이 없습니다.", true); return; }
+    if (playbackState !== 'STOPPED') handleStop();
+    const result = arrangeForGuitar(score);
+    if (JSON.stringify(result.measures) === JSON.stringify(score)) {
+      showStatus("이미 기타로 칠 수 있는 악보입니다. 바꾼 음이 없습니다.");
+      return;
+    }
+    setScore(result.measures);
+    setSelectedNotes([]);
+    showStatus(`기타용으로 정리했습니다: ${arrangeSummary(result)}. 되돌리려면 Ctrl+Z.`);
   };
 
   const handleClearSource = () => {
@@ -670,7 +692,7 @@ export default function TabEditor() {
     setScore(measures);
     setInstrument('guitar');
     showStatus(unplaced > 0
-      ? `기타로 바꿨습니다. 기타로 칠 수 없는 음 ${unplaced}개는 빨간색으로 표시했습니다 (E2보다 낮거나 줄이 모자람).`
+      ? `기타로 바꿨습니다. 기타로 칠 수 없는 음 ${unplaced}개는 빨간색으로 표시했습니다 (E2보다 낮거나 줄이 모자람). '기타용으로 정리'를 누르면 칠 수 있게 바꿉니다.`
       : "기타로 바꿨습니다. 모든 음을 줄에 배치했습니다.", unplaced > 0);
   };
 
@@ -1341,7 +1363,11 @@ export default function TabEditor() {
       });
       moves.forEach(({ sel, note }) => {
         const beat = beatOf(sel);
-        if (beat) beat.notes.push({ ...note });
+        if (!beat) return;
+        const placed = { ...note };
+        // 편곡이 옮긴 음(from, 보라색)을 사용자가 직접 다른 높이로 옮기면 표시를 지움
+        if (placed.from != null && sel.pitch != null && placed.pitch !== sel.pitch) delete placed.from;
+        beat.notes.push(placed);
       });
       return newScore;
     });
@@ -2032,6 +2058,12 @@ export default function TabEditor() {
             <button aria-pressed={isPiano} onClick={() => changeInstrument('piano')} disabled={isTutorialView}
               title="피아노: 음 범위·개수 제한 없음. 큰보표로 봄 (TAB 없음)">피아노</button>
           </div>
+          {!isPiano && (
+            <button className="tool-button arrange-button" onClick={handleArrangeGuitar} disabled={isTutorialView || !hasPitchedNotes}
+              title="기타로 칠 수 있게 정리: 음역 밖의 음은 옥타브를 옮기고(보라색), 한 박자 4음까지, 손이 닿게 (멜로디는 지킴). Ctrl+Z로 되돌림">
+              기타용으로 정리
+            </button>
+          )}
         </div>
 
         <div id="toolbar-view" className="tool-group">
@@ -2302,6 +2334,7 @@ export default function TabEditor() {
             <table><tbody>
               <tr><td>오선보 / 둘 다 / TAB</td><td>악보 표시 방식. 편집과 재생은 어느 보기에서나 같음</td></tr>
               <tr><td>기타 / 피아노</td><td>악기. 기타: E2 이상, 한 박자 6음까지, TAB 있음. 피아노: 음 범위·개수 제한 없음, 큰보표로 봄. 피아노 → 기타로 바꾸면 줄을 자동으로 정하고, 칠 수 없는 음은 빨간색(TAB 위 ?)으로 남김. ↑↓로 옮기면 줄에 놓임</td></tr>
+              <tr><td>기타용으로 정리</td><td>기타 악보를 기타로 칠 수 있게 바꿈 (솔로 핑거스타일 기준). 음역 밖의 음은 옥타브를 옮겨 보라색으로 표시, 한 박자 4음까지, 손이 닿지 않으면 가운데 음부터 빼고 베이스는 한 옥타브 올려 봄 (멜로디는 지킴). 보라색 음을 ↑↓로 직접 옮기면 보라색이 사라짐. Ctrl+Z로 되돌림</td></tr>
               <tr><td>높은음 / 큰보표</td><td>오선보 종류. 높은음: 기타 관례대로 실제 소리보다 한 옥타브 높게 (음자리표 아래 8). 큰보표: 피아노 악보처럼 높은음자리표 + 낮은음자리표, 실제 소리 높이</td></tr>
               <tr><td>나눔</td><td>큰보표에서 이 음부터 위는 높은음자리표, 아래는 낮은음자리표</td></tr>
               <tr><td>(숫자)</td><td>TAB에서 앞 음에 붙임줄로 이어진 음 (다시 치지 않음)</td></tr>
@@ -2311,7 +2344,7 @@ export default function TabEditor() {
             <h3>파일</h3>
             <table><tbody>
               <tr><td>MIDI 가져오기</td><td>MIDI 파일의 음을 전부 원곡으로 보관 (기타 악보는 그대로). 줄마다 채널을 나눈 기타 MIDI(이 사이트가 내보낸 파일, MIDI 기타 녹음)는 "기타 (줄 정보)" 트랙 하나로 묶음</td></tr>
-              <tr><td>피아노 / 기타 악보로 변환</td><td>원곡 패널에서 체크한 트랙을 악보로. 기타는 줄 정보가 있는 음은 그 줄 그대로, 없는 음은 자동 배치 (칠 수 없으면 빨간색)</td></tr>
+              <tr><td>피아노 / 기타 악보로 변환</td><td>원곡 패널에서 체크한 트랙을 악보로. 기타는 줄 정보가 있는 음은 그 줄 그대로, 없는 음은 "기타용으로 정리"처럼 칠 수 있게 바꿔 배치</td></tr>
               <tr><td>MIDI 내보내기</td><td>악보를 MIDI 파일로. 기타는 채널 1~6 = 1~6번 줄(줄 없는 음은 채널 1), 채널 7 = 뮤트. 다른 프로그램에서는 줄마다 트랙으로 보임</td></tr>
               <tr><td>열기 / 저장</td><td>기타 악보와 원곡을 JSON 파일 하나로</td></tr>
             </tbody></table>

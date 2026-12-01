@@ -13,7 +13,7 @@
          #toolbar-playback       재생, 녹음, 정지, 메트로놈
          #toolbar-tempo          BPM, 박자 (.time-sig-slash = 분자/분모 사이 /)
          #toolbar-edit-length    1박으로, 다음 노트까지 (선택 모드)
-         #toolbar-instrument     기타 / 피아노
+         #toolbar-instrument     기타 / 피아노, 기타용으로 정리(.arrange-button, 기타일 때만)
          #toolbar-view           오선보·둘 다·TAB·튜토, 높은음/큰보표, 나눔
          #toolbar-tone           삼각파/기타음, 음색 슬라이더(.tone-slider),
                                  EQ 노브(.eq-knob: .eq-knob-dial 다이얼 그림, .eq-knob-value L/M/H 값)
@@ -38,6 +38,8 @@
                  .score-range            입력 모드 선택 구간 (커서 막대가 여러 열로 넓어진 것)
                  .tab-string-cursor      TAB 입력 모드의 현재 줄 (커서 자리 TAB 줄 위 작은 네모)
                  .unplaced-mark          기타로 칠 수 없는 음 (TAB 위 빨간 ?)
+                 .moved-note             편곡이 옥타브를 옮긴 음 (.moved-note-box TAB 숫자 바탕, 보라색 숫자 = --moved.
+                                         오선보 음표 머리는 VexFlow가 보라색으로 칠함)
                  .selected-note          선택한 음 (.selected-note-box TAB 숫자 바탕, .fret-text 그 숫자,
                                          .selected-note-head 오선보 음표 머리 표시)
            .tutorial-view          튜토 화면 (.tutorial-canvas)
@@ -76,6 +78,7 @@
   --accent-soft: rgba(44, 107, 176, 0.16);
   --accent-text: #ffffff;
   --play: #c4432f;          /* 진행 바, 녹음, 오류 */
+  --moved: #8a3fc0;         /* 편곡이 옥타브를 옮긴 음 (선택 파랑, 오류 빨강과 구별) */
   --key-white: #f7f7f7;
   --key-black: #2a2d31;
   --roll-note: #2c6bb0;     /* 튜토리얼 막대와 눌린 건반 */
@@ -97,6 +100,7 @@
   --accent-soft: rgba(108, 163, 227, 0.22);
   --accent-text: #10243b;
   --play: #ef6a52;
+  --moved: #c08cf2;
   --key-white: #c9ccd0;
   --key-black: #17181a;
   --roll-note: #5b98dd;

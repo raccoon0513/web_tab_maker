@@ -24,8 +24,12 @@ const HIT_RADIUS = 9;     // 음을 클릭으로 고를 때 이만큼(px) 안이
 const readColors = (el) => {
   const css = getComputedStyle(el);
   const v = (name) => css.getPropertyValue(name).trim();
-  return { ink: v('--ink'), staff: v('--staff'), page: v('--page'), danger: v('--play') };
+  return { ink: v('--ink'), staff: v('--staff'), page: v('--page'), danger: v('--play'), moved: v('--moved') };
 };
+
+// 음 이름 (60 → C4). 옮긴 음 안내에 씀
+const PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const pitchName = (p) => `${PITCH_NAMES[((p % 12) + 12) % 12]}${Math.floor(p / 12) - 1}`;
 
 // 마디가 보이는 세로 범위 (오선 맨 위 줄 ~ TAB 맨 아래 줄)
 export const measureSpanY = (m) => {
@@ -227,6 +231,22 @@ export default function ScoreView({
                     {m.mIndex + 1}
                   </text>
 
+                  {/* 편곡이 옥타브를 옮긴 음(from): TAB 숫자를 보라색으로 다시 씀 (오선보 머리는 VexFlow가 보라색으로 그림).
+                      커서·구간보다 먼저 그려서 그 반투명 색이 위에 덮이게 함 */}
+                  {m.tabLines && m.events.map((ev) => ev.notes.map((n) => {
+                    if (n.from == null || n.tabY == null) return null;
+                    const label = String(n.fret);
+                    const w = label.length > 1 ? 16 : 11;
+                    return (
+                      <g key={`m-${ev.time}-${n.id}`} className="moved-note">
+                        <title>{`편곡에서 옥타브를 옮긴 음 (원래 ${pitchName(n.from)})`}</title>
+                        <rect className="moved-note-box" x={ev.tabTextX - w / 2} y={n.tabY - 7} width={w} height="14" rx="1.5" style={{ fill: 'var(--page)' }} />
+                        <text x={ev.tabTextX} y={n.tabY + 4.5} fontSize="12" fontWeight="600" textAnchor="middle"
+                          className="fret-text" style={{ fill: 'var(--moved)' }}>{label}</text>
+                      </g>
+                    );
+                  }))}
+
                   {/* 선택 구간 (입력 모드): 이 마디에 걸친 부분만 */}
                   {range && (() => {
                     const rs = range.start - measureStarts[m.mIndex];
@@ -276,8 +296,8 @@ export default function ScoreView({
                       <g key={`${ev.time}-${n.id}`} className="selected-note">
                         {n.tabY !== null && (
                           <>
-                            <rect className="selected-note-box" x={ev.tabX - w / 2} y={n.tabY - 7} width={w} height="14" rx="1.5" style={{ fill: 'var(--accent)' }} />
-                            <text x={ev.tabX} y={n.tabY + 4.5} fontSize="12" fontWeight="600" textAnchor="middle"
+                            <rect className="selected-note-box" x={ev.tabTextX - w / 2} y={n.tabY - 7} width={w} height="14" rx="1.5" style={{ fill: 'var(--accent)' }} />
+                            <text x={ev.tabTextX} y={n.tabY + 4.5} fontSize="12" fontWeight="600" textAnchor="middle"
                               className="fret-text" style={{ fill: 'var(--accent-text)' }}>{label}</text>
                           </>
                         )}

@@ -129,7 +129,7 @@ const buildMeasure = (measure, mIndex, view, tieInfo, notation) => {
   const specs = showStaff ? staffSpecs(notation) : [];
 
   // 오선마다 따로: 음표, 마디 안 붙임줄, 다음/앞 마디와 잇는 붙임줄
-  const staffs = specs.map((spec) => ({ spec, notes: [], ties: [], tieStarts: [], tieEnds: [], unplaced: [] }));
+  const staffs = specs.map((spec) => ({ spec, notes: [], ties: [], tieStarts: [], tieEnds: [], unplaced: [], moved: [] }));
   const tabNotes = [];
   const eventGeom = [];
 
@@ -156,7 +156,8 @@ const buildMeasure = (measure, mIndex, view, tieInfo, notation) => {
           ? new StaveNote({ clef: spec.clef, keys: [wholeMeasureRest ? spec.wholeRest : spec.rest], duration: `${part.code}r`, dots: part.dots, alignCenter: wholeMeasureRest })
           : new StaveNote({ clef: spec.clef, keys: ps.keys, duration: part.code, dots: part.dots, autoStem: true });
         if (part.dots) Dot.buildAndAttach([note], { all: true });
-        // 기타로 칠 수 없는 음: 그릴 때 빨간색으로 (색은 테마에서 읽어야 하므로 draw에서 칠함)
+        // 편곡이 옥타브를 옮긴 음(from): 보라색, 기타로 칠 수 없는 음: 빨간색 (색은 테마에서 읽어야 하므로 draw에서 칠함)
+        if (!rest) ps.mine.forEach((n, k) => { if (n.from != null) ps.st.moved.push({ note, index: k }); });
         if (!rest && notation.markUnplaced) {
           ps.mine.forEach((n, k) => { if (n.string == null) ps.st.unplaced.push({ note, index: k }); });
         }
@@ -408,12 +409,16 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
         // 음표 머리/숫자의 가운데 x. 커서는 TAB이 있으면 TAB 숫자 기준
         const staffX = g.staffNote ? g.staffNote.getAbsoluteX() + 6 : null;
         const tabX = g.tabNote && showTab ? g.tabNote.getAbsoluteX() + 4 : null;
+        // TAB 숫자 글자의 실제 가운데 (VexFlow는 숫자를 getAbsoluteX()를 가운데로 씀).
+        // 숫자 위에 겹쳐 그리는 표시(선택, 옮긴 음)에만 씀. 커서·클릭은 tabX 그대로
+        const tabTextX = g.tabNote && showTab ? g.tabNote.getAbsoluteX() : null;
         return {
           time: g.time,
           kind: g.kind,
           x: tabX ?? staffX ?? startX,
           staffX,
           tabX,
+          tabTextX,
           notes: g.notes.map((n, ni) => {
             const k = g.noteStaff[ni];
             const st = staves[k];
@@ -422,6 +427,7 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
             string: n.string,
             fret: fretOf(n),
             unplaced: notation.markUnplaced && n.string == null,
+            from: n.from ?? null,
             staffY: st ? st.getYForNote(staffLine(specs[k].written(soundingPitch(n))) + specs[k].lineShift) : null,
             tabY: tabStave && n.string != null ? tabStave.getYForLine(n.string - 1) : null,
             };
@@ -460,7 +466,7 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
     const height = lastStave.getYForLine(lastStave.getNumLines() - 1) + BOTTOM_ROOM + (view === VIEW_TAB ? TAB_STEM_ROOM : 0)
       + (showStaff && !showTab ? 30 : 0);
 
-    // 그리기 (colors: { ink, staff, page, danger })
+    // 그리기 (colors: { ink, staff, page, danger, moved })
     const draw = (ctx, colors) => {
       ctx.setFillStyle(colors.ink);
       ctx.setStrokeStyle(colors.ink);
@@ -475,6 +481,7 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
           c.setContext(ctx).draw();
         });
         m.built.staffs.forEach((st, k) => {
+          st.moved.forEach(({ note, index }) => note.setKeyStyle(index, { fillStyle: colors.moved, strokeStyle: colors.moved }));
           st.unplaced.forEach(({ note, index }) => note.setKeyStyle(index, { fillStyle: colors.danger, strokeStyle: colors.danger }));
           st.voice.draw(ctx, m.staves[k]);
           st.beams.forEach((bm) => bm.setContext(ctx).draw());

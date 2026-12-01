@@ -46,16 +46,21 @@ const SCORE = {
     assert.ok(/기타 \(줄 정보\)/.test(await rows.nth(0).textContent()));
     assert.equal((await rows.nth(0).locator("td.num").first().textContent()).trim(), "1, 2, 3, 4, 5, 7", "channels (6번 줄은 뮤트뿐이라 채널 6 없음)");
 
-    // 기타 악보로 변환: 줄이 원래 자리 그대로, 뮤트 그대로, 빨간 음 그대로, 박자 그대로
+    // 기타 악보로 변환: 줄이 원래 자리 그대로, 뮤트 그대로, 박자 그대로.
+    // 빨간 음(E2 아래 B1)은 편곡이 한 옥타브 올려(B2, 보라색) 줄에 놓음
     await page.click('button:text-is("기타 악보로 변환")'); await page.waitForTimeout(200);
     assert.ok(/기타 악보로 바꿀까요/.test(dialogs.at(-1)), 'confirm overwrite');
     let d = await saved();
     assert.equal(d.instrument, undefined, 'guitar');
     assert.equal(d.bpm, 100);
     const norm = (ms) => ms.map(m => [m.timeSig.num, m.timeSig.den, m.beats.map(bt => [bt.time, bt.duration,
-      bt.notes.map(n => (n.mute ? `${n.string}X` : `${n.pitch}@${n.string ?? '-'}`)).sort().join(' ')])]);
-    assert.deepEqual(norm(d.measures), norm(SCORE.measures));
-    assert.ok(/기타 악보로 변환했습니다/.test(await status()) && /빨간색/.test(await status()), 'status mentions red note');
+      bt.notes.map(n => (n.mute ? `${n.string}X` : n.from != null ? `${n.from}->moved` : `${n.pitch}@${n.string ?? '-'}`)).sort().join(' ')])]);
+    const expected = JSON.parse(JSON.stringify(SCORE.measures));
+    expected[0].beats[2].notes = [{ pitch: 47, from: 35, string: 6 }];
+    assert.deepEqual(norm(d.measures), norm(expected));
+    const lifted = d.measures[0].beats[2].notes[0];
+    assert.ok(lifted.pitch === 47 && lifted.from === 35 && lifted.string >= 5, `B1 lifted to B2: ${JSON.stringify(lifted)}`);
+    assert.ok(/기타 악보로 변환했습니다/.test(await status()) && /옥타브를 옮긴 음 1개\(보라색\), 뺀 음 0개/.test(await status()), await status());
     await page.click('button:text-is("둘 다")'); await page.waitForTimeout(200);
     assert.ok(await page.locator(".vf-layer .vf-tabnote").count() > 0, "TAB shown");
     await page.screenshot({ path: output(`midiexport_${theme}.png`), clip: { x: 0, y: 0, width: 1440, height: 560 } });

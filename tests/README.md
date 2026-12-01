@@ -15,7 +15,7 @@ npx playwright install chromium
 ## 실행
 
 ```
-npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 33개 → 요약)
+npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 34개 → 요약)
 npm test -- keyboard grand   # 이름에 keyboard 또는 grand가 들어간 것만
 npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드를 안 고쳤을 때)
 ```
@@ -75,7 +75,8 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `keyboard.test.cjs` | 옥타브(Ctrl+←→, 바 클릭·끌기), Ctrl+건반 키는 입력 안 됨, 화면 건반 클릭, 길이 버튼 |
 | `tutorial.ui.test.cjs` | 튜토 화면, 재생/멈춤, 휠, 커서 연동 |
 | `midi.ui.test.cjs`, `convert.ui.test.cjs` | MIDI 가져오기, 원곡 패널, 피아노 악보로 변환 |
-| `midiexport.ui.test.cjs` | MIDI 내보내기 버튼 → 그 파일 가져오기 → 기타 악보로 변환하면 TAB 그대로 |
+| `midiexport.ui.test.cjs` | MIDI 내보내기 버튼 → 그 파일 가져오기 → 기타 악보로 변환하면 TAB 그대로 (E2 아래 빨간 음은 편곡이 옥타브를 올림) |
+| `arrange.ui.test.cjs` | 기타용으로 정리: 버튼, 알림, 보라색(TAB 숫자 색과 오선보 머리), 다시 눌러도 그대로, 되돌리기·다시 하기, 직접 옮기면 보라색 지움, 피아노에서는 버튼 없음, 원곡 → 기타 변환에도 적용 |
 | `unread.test.cjs` | 읽을 수 없는 저장 데이터 백업 |
 
 ## 새 테스트 쓰기
