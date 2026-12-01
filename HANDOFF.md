@@ -13,7 +13,7 @@ git checkout week1-midi-import
 git pull
 npm install
 npx playwright install chromium
-npm test        # 32개 모두 통과해야 정상 (빌드 → 미리보기 서버 → Playwright)
+npm test        # 33개 모두 통과해야 정상 (빌드 → 미리보기 서버 → Playwright)
 npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ```
 
@@ -24,7 +24,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ## 2. 먼저 읽을 것
 
 1. `CLAUDE.md`: 작업 규칙, 지금까지 정한 기능, 데이터 형식, 함정, 다음 할 일
-2. `tests/README.md`: 테스트 32개가 각각 무엇을 확인하는지
+2. `tests/README.md`: 테스트 33개가 각각 무엇을 확인하는지
 3. `src/index.css` 맨 위 **화면 목차**: 화면 부분 = 클래스 이름
 
 ## 3. 꼭 지킬 작업 규칙 (사용자가 정한 것, 요약)
@@ -51,12 +51,15 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 | `4d0f9c9` | 되돌리기·다시 하기 (Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y), 최근 100번 |
 | `34ba765` | 선택 모드 마우스: 음 클릭, Ctrl+클릭, 끌기 네모(`.select-marquee`) |
 | `70e8b6a` | **TAB 입력 모드** (숫자 프렛, 두 자리, 자동 전진 토글, 아래 기타 지판), 구간 선택이 길이 변경에 안 흔들리게, 선택 모드 이동 소리는 가장 앞 열만 |
+| `a56a983` | 커밋 규칙 바꿈: 단계마다 커밋·push, 배포는 요청할 때만 |
+| (이 커밋) | **기타 편곡 1단계 계산** (`guitarArrange.js`): 음역 맞추기, 한 비트 4음, 손 모양, 베이스 옥타브 올리기. 화면에는 아직 연결 안 됨 |
 
 자세한 동작은 `CLAUDE.md`의 "지금까지 정한 것 → 입력 / MIDI" 항목.
 
 ## 5. 지금 상태
 
-- 작업 트리 깨끗함. 테스트 32개 통과.
+- 작업 트리 깨끗함. 테스트 33개 통과.
+- **진행 중: 기타 편곡 1단계** (솔로 핑거스타일). 계산은 끝났고 다음은 화면 연결 (`CLAUDE.md` 다음 할 일 3번에 남은 것과 측정값).
 - **배포 안 됨**: 위 작업은 사이트(GitHub Pages)에 아직 없다. 배포는 `npm run deploy` (사용자 요청 시).
 - ESLint 오류 8개는 **원래 있던 것**(App.jsx 5개: setState in effect 2, 안 쓰는 변수 3 / ScoreView.jsx 3개). 새로 만들지 않도록만 주의.
 - 발표 자료(4주차 PPT 8장)는 `Claude outputs/`(git 제외)에만 있다. 다른 컴퓨터에는 없다.
@@ -67,7 +70,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 
 1. **TAB 입력 모드에 주법 기호** (h 해머링, p 풀링, s 슬라이드, b 벤딩, ~ 비브라토). TAB 모드는 글자 키가 비어 있어 키를 붙이기 좋다.
    데이터 형식에 주법을 어떻게 넣을지, 그리기(VexFlow), 소리, MIDI 내보내기(벤드)까지 논의 필요.
-2. **기타 편곡**: 피아노 → 기타 때 빨간 음 정리 (E2 아래 베이스 옥타브 올리기, 7음 이상 화음 줄이기, 바꾼 곳 표시). `CLAUDE.md` 다음 할 일 3번.
+2. **기타 편곡 (진행 중)**: 1단계 계산 끝, 화면 연결 남음. 그다음 2단계(역할 정하기 + 덜어내기). `CLAUDE.md` 다음 할 일 3번.
 3. **코드 기호 (Am, G7)**: 직접 입력·표시 먼저, 자동 인식은 다음. `CLAUDE.md` 다음 할 일 1번.
 4. 선택 모드 복사/붙여넣기 (붙일 자리 정하는 방법을 먼저 논의), 인쇄/PDF, MusicXML, 실제 악기 소리 등.
 5. **노래 → MIDI 변환 서버 연결** (아래 7번 참고).
@@ -91,4 +94,4 @@ Guitar Pro와 비교한 남은 차이(사용자와 정리한 것): 주법 기호
 
 ## 9. 새 세션의 첫 메시지 예시
 
-> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 32개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.
+> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 33개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.

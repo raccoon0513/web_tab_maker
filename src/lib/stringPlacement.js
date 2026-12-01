@@ -15,6 +15,12 @@
 //   - 줄이 모자라 음을 빼야 하면 높은 음일수록 빼기 싫어함 (멜로디를 지킴).
 //     보통 가장 낮은 음이 빠지지만, 손 모양이 훨씬 좋아지면 가운데 음이 빠지기도 함 (베이스가 남음)
 // 울리는 줄은 바로 앞 비트만 본다 (그보다 앞 비트에서 길게 울리는 음은 놓칠 수 있음).
+//
+// 편곡 모드 (options.arrange, guitarArrange.js가 씀): 솔로 핑거스타일 기준으로 "칠 수 있게" 음을 뺄 수 있다
+//   - 한 비트 최대 4음 (엄지 + 손가락 셋), 누르는 손가락이 4개를 넘으면 감점 (가장 낮은 프렛은 검지 바레로 1개)
+//   - 줄이 남아도 손 모양이 나쁘면 음을 빼는 쪽을 고를 수 있다. 빼는 값은 역할에 따라:
+//     가장 높은 음(멜로디) >> 가장 낮은 음(베이스) > 가운데 음. 가운데 음은 같은 음이름이 남으면(겹친 옥타브) 가장 쌈
+//   - 뺀 음은 악보에서 사라진다 (빨간 음으로 남기지 않음). 개수는 dropped로 돌려줌
 
 import { buildMeasureStarts } from './scoreModel.js';
 import { STANDARD_TUNING, STRING_COUNT, MAX_FRET, playableOn } from './guitar.js';
@@ -28,6 +34,23 @@ export const PLACEMENT_COST = Object.freeze({
   RING: 6,            // 울리는 줄에 다른 음을 놓을 때마다
   DROP_PITCH: 0.5,    // 음을 뺄 때 그 음 높이(반음)마다: 높은 음일수록 빼기 싫음
 });
+// 편곡 모드에서만 쓰는 값
+export const ARRANGE_COST = Object.freeze({
+  MAX_NOTES: 4,        // 한 비트 최대 음 수 (핑거스타일: 엄지 + 손가락 셋)
+  MAX_FINGERS: 4,      // 누르는 손가락 수 (가장 낮은 프렛의 음들은 검지 바레로 1개)
+  OVER_FINGERS: 50,    // 손가락이 모자랄 때 한 개마다
+  DROP_MELODY: 100,    // 가장 높은 음(멜로디) 빼기: 거의 안 함
+  DROP_BASS: 20,       // 가장 낮은 음(베이스) 빼기
+  DROP_INNER: 4,       // 가운데 음 빼기 (그 음이름이 남은 음에 없을 때)
+  DROP_DOUBLED: 1,     // 가운데 음 빼기 (같은 음이름이 남아 있을 때 = 겹친 옥타브)
+  OCTAVE_BASS: 5,      // 베이스를 한 옥타브 올려 치기 (빼는 것보다 낫다: 멜로디가 높고 베이스가 낮아 손이 안 닿을 때)
+  EXTRA_DROPS: 2,      // 가장 많이 놓는 경우보다 몇 개 더 빼 볼지 (계산량 제한)
+});
+
+// 편곡에서 높이를 옮긴 음 표시. guitarArrange.js가 개수를 센 뒤 지운다
+export const MOVED_MARK = '_moved';
+const PRE_SHIFT = '_pre'; // 옥타브를 올리기 전 높이 (붙임줄 뒤 조각을 찾는 데 씀, 돌려주기 전에 지움)
+
 const HAND_SPAN = PLACEMENT_COST.NATURAL_WIDTH; // 손 창 = [H, H + 3]
 const MAX_CANDIDATES = 60;                      // 비트마다 남기는 후보 수 (계산량 제한)
 
@@ -37,46 +60,89 @@ const widthCost = (w) => {
   return PLACEMENT_COST.STRETCH + (w - PLACEMENT_COST.NATURAL_WIDTH - 1) * PLACEMENT_COST.OVER_WIDTH;
 };
 
-// 비트 하나의 후보들: 줄 없는 음(rest)을 빈 줄에 놓는 방법. 최대한 많이 놓는 것만 남김
-const buildCandidates = (fixed, rest, tuning) => {
+// 누르는 손가락: 가장 낮은 프렛의 음들은 검지 하나(바레), 그보다 높은 음은 하나씩
+const fingerCost = (frets, lo) => {
+  if (!frets.length) return 0;
+  const fingers = frets.filter((f) => f > lo).length + 1;
+  return Math.max(0, fingers - ARRANGE_COST.MAX_FINGERS) * ARRANGE_COST.OVER_FINGERS;
+};
+
+// 비트 하나의 후보들: 줄 없는 음(rest)을 빈 줄에 놓는 방법.
+//   보통: 최대한 많이 놓는 것만 남김 (줄이 모자랄 때만 뺌)
+//   편곡 모드(arrange = { maxNotes }): 한 비트 maxNotes음까지, 최대한 놓는 경우보다 EXTRA_DROPS개 더 뺀 것까지 후보.
+//     베이스(비트에서 가장 낮은 음)는 한 옥타브 올려 놓는 것도 후보 (shift: 12). 올린 음이 멜로디보다 낮고 다른 음과 겹치지 않을 때만
+const buildCandidates = (fixed, rest, tuning, arrange = null) => {
   const used = new Set(fixed.map((n) => n.string));
-  const fixedFrets = fixed.filter((n) => !n.mute).map((n) => n.pitch - tuning[n.string]);
+  const fixedSounding = fixed.filter((n) => !n.mute);
+  const fixedFrets = fixedSounding.map((n) => n.pitch - tuning[n.string]);
+  // 편곡 모드에서 음의 역할: 비트 안에서 가장 높은 음 = 멜로디, 가장 낮은 음 = 베이스
+  const allPitches = fixedSounding.map((n) => n.pitch).concat(rest.map((n) => n.pitch));
+  const top = Math.max(...allPitches);
+  const bottom = Math.min(...allPitches);
   const options = rest.map((n) => {
     const list = [];
-    for (let s = 1; s <= STRING_COUNT; s++) {
-      const fret = n.pitch - tuning[s];
-      if (!used.has(s) && fret >= 0 && fret <= MAX_FRET) list.push({ s, fret });
-    }
+    const shifts = [0];
+    const up = n.pitch + 12;
+    if (arrange && allPitches.length > 1 && n.pitch === bottom && up < top && !allPitches.includes(up)) shifts.push(12);
+    shifts.forEach((shift) => {
+      for (let s = 1; s <= STRING_COUNT; s++) {
+        const fret = n.pitch + shift - tuning[s];
+        if (!used.has(s) && fret >= 0 && fret <= MAX_FRET) list.push({ s, fret, shift });
+      }
+    });
     return list;
   });
+  const cap = arrange ? Math.max(0, arrange.maxNotes - fixedSounding.length) : rest.length;
+  const slack = arrange ? ARRANGE_COST.EXTRA_DROPS : 0;
 
   const results = [];
   let bestPlaced = -1;
   const assign = new Array(rest.length).fill(null);
   const taken = new Set();
   const walk = (i, placed) => {
-    if (placed + (rest.length - i) < bestPlaced) return; // 더 많이 놓을 수 없으면 그만
+    if (placed + (rest.length - i) < bestPlaced - slack) return; // 더 놓을 수 없으면 그만
     if (i === rest.length) {
-      if (placed > bestPlaced) { bestPlaced = placed; results.length = 0; }
-      results.push(assign.slice());
+      if (placed > bestPlaced) bestPlaced = placed;
+      results.push({ a: assign.slice(), placed });
       return;
     }
-    options[i].forEach(({ s, fret }) => {
-      if (taken.has(s)) return;
-      taken.add(s); assign[i] = { s, fret };
-      walk(i + 1, placed + 1);
-      taken.delete(s); assign[i] = null;
-    });
+    if (placed < cap) {
+      options[i].forEach(({ s, fret, shift }) => {
+        if (taken.has(s)) return;
+        taken.add(s); assign[i] = { s, fret, shift };
+        walk(i + 1, placed + 1);
+        taken.delete(s); assign[i] = null;
+      });
+    }
     walk(i + 1, placed); // 이 음은 빼기
   };
   walk(0, 0);
 
-  return results.map((a) => {
+  const dropCost = (a) => {
+    let cost = 0;
+    if (!arrange) {
+      a.forEach((x, i) => { if (!x) cost += rest[i].pitch * PLACEMENT_COST.DROP_PITCH; });
+      return cost;
+    }
+    const keptPc = new Set(fixedSounding.map((n) => n.pitch % 12));
+    a.forEach((x, i) => { if (x) keptPc.add(rest[i].pitch % 12); });
+    a.forEach((x, i) => {
+      if (x) { if (x.shift) cost += ARRANGE_COST.OCTAVE_BASS; return; }
+      const p = rest[i].pitch;
+      if (p === top) cost += ARRANGE_COST.DROP_MELODY;
+      else if (p === bottom) cost += ARRANGE_COST.DROP_BASS;
+      else cost += keptPc.has(p % 12) ? ARRANGE_COST.DROP_DOUBLED : ARRANGE_COST.DROP_INNER;
+    });
+    return cost;
+  };
+
+  return results.filter((r) => r.placed >= bestPlaced - slack).map(({ a }) => {
     const frets = fixedFrets.concat(a.filter(Boolean).map((x) => x.fret)).filter((f) => f > 0);
     const lo = frets.length ? Math.min(...frets) : null;
     const hi = frets.length ? Math.max(...frets) : null;
     let local = frets.length ? widthCost(hi - lo) + lo * PLACEMENT_COST.HEIGHT : 0;
-    a.forEach((x, i) => { if (!x) local += rest[i].pitch * PLACEMENT_COST.DROP_PITCH; });
+    if (arrange) local += fingerCost(frets, lo);
+    local += dropCost(a);
     return { assign: a, lo, hi, local };
   }).sort((x, y) => x.local - y.local).slice(0, MAX_CANDIDATES);
 };
@@ -90,8 +156,10 @@ const moveHand = (H, lo, hi) => {
 };
 
 // 악보를 기타로 바꿀 때 줄 배치 (원본은 그대로, 새 악보를 돌려줌)
-//   반환: { measures, unplaced: 줄 없이 남은 음 개수 (붙임줄 조각도 각각 셈) }
-export const assignStrings = (measures, tuning = STANDARD_TUNING) => {
+//   options: { arrange: 편곡 모드(음을 뺄 수 있음), maxNotes: 편곡 모드의 한 비트 최대 음 수 }
+//   반환: { measures, unplaced: 줄 없이 남은 음 개수, dropped: 편곡 모드에서 뺀 음 개수 } (붙임줄 조각도 각각 셈)
+export const assignStrings = (measures, tuning = STANDARD_TUNING, options = {}) => {
+  const arrange = options.arrange ? { maxNotes: options.maxNotes ?? ARRANGE_COST.MAX_NOTES } : null;
   const out = measures.map((m) => ({ ...m, beats: m.beats.map((b) => ({ ...b, notes: b.notes.map((n) => ({ ...n })) })) }));
   const starts = buildMeasureStarts(out);
   const slots = [];
@@ -124,7 +192,7 @@ export const assignStrings = (measures, tuning = STANDARD_TUNING) => {
       else slot.rest.push(n);
     });
     slot.rest.sort((a, b) => b.pitch - a.pitch);
-    slot.cands = buildCandidates(slot.fixed, slot.rest, tuning);
+    slot.cands = buildCandidates(slot.fixed, slot.rest, tuning, arrange);
   });
 
   // 후보가 이 순간 울리고 있는 줄들: 줄 → { pitch, end }
@@ -135,7 +203,7 @@ export const assignStrings = (measures, tuning = STANDARD_TUNING) => {
       return slot.beat.tieId ? Math.max(own, tieEnd.get(slot.beat.tieId)) : own;
     };
     slot.fixed.forEach((n) => ring.set(n.string, { pitch: n.mute ? null : n.pitch, end: endOf(n) }));
-    cand.assign.forEach((x, i) => { if (x) ring.set(x.s, { pitch: slot.rest[i].pitch, end: endOf(slot.rest[i]) }); });
+    cand.assign.forEach((x, i) => { if (x) ring.set(x.s, { pitch: slot.rest[i].pitch + x.shift, end: endOf(slot.rest[i]) }); });
     return ring;
   };
 
@@ -154,7 +222,7 @@ export const assignStrings = (measures, tuning = STANDARD_TUNING) => {
           const ringing = pc.ringCache || (pc.ringCache = ringOf(prevSlot, pc));
           cand.assign.forEach((x, i) => {
             const r = x && ringing.get(x.s);
-            if (r && r.end > slot.start && r.pitch !== slot.rest[i].pitch) ring += PLACEMENT_COST.RING;
+            if (r && r.end > slot.start && r.pitch !== slot.rest[i].pitch + x.shift) ring += PLACEMENT_COST.RING;
           });
         }
         const cost = p.cost + cand.local + move + ring;
@@ -176,33 +244,47 @@ export const assignStrings = (measures, tuning = STANDARD_TUNING) => {
   }
 
   let unplaced = 0;
+  let dropped = 0;
   const strip = (n) => { const plain = { ...n }; delete plain.string; return plain; };
-  // 순서: 정해진 음, 새로 놓은 음, 빨간 음 (몇 번을 다시 배치해도 같은 결과가 되도록)
+  // 옥타브를 올린 베이스: 높이를 바꾸고 원래 높이(from)와 표시를 남김
+  const shifted = (n, shift, string) => ({
+    ...strip(n), pitch: n.pitch + shift, from: n.from ?? n.pitch, [MOVED_MARK]: true, [PRE_SHIFT]: n.pitch, string,
+  });
+  // 순서: 정해진 음, 새로 놓은 음, 빨간 음 (몇 번을 다시 배치해도 같은 결과가 되도록). 편곡 모드에서 못 놓은 음은 뺌
   decisions.forEach((slot) => {
     const placed = [];
     const red = [];
     slot.rest.forEach((n, i) => {
       const x = slot.choice.assign[i];
-      if (x) placed.push({ ...strip(n), string: x.s });
+      if (x) placed.push(x.shift ? shifted(n, x.shift, x.s) : { ...strip(n), string: x.s });
+      else if (arrange) dropped += 1;
       else { unplaced += 1; red.push(strip(n)); }
     });
     slot.beat.notes = [...slot.fixed, ...placed, ...red, ...slot.other];
   });
 
   // 붙임줄 뒤 조각: 앞 조각에서 같은 음의 줄을 그대로. 없는 음은 빈 줄 중 가장 낮은 프렛
+  // (편곡 모드에서 앞 조각이 뺀 음은 뒤 조각에서도 뺌)
+  const DROPPED = Symbol('dropped');
+  // 앞 조각의 같은 음 (앞 조각에서 옥타브를 올렸으면 올리기 전 높이로도 찾음)
+  const sameNote = (p, n) => (n.mute ? p.mute && p.string === n.string : !p.mute && (p.pitch === n.pitch || p[PRE_SHIFT] === n.pitch));
   slots.filter((s) => s.follows).forEach((slot) => {
     const prevNotes = slot.follows.beat.notes;
     const used = new Set();
     const notes = slot.beat.notes.map((n) => {
-      const same = prevNotes.find((p) => (n.mute ? p.mute && p.string === n.string : !p.mute && p.pitch === n.pitch));
+      const same = prevNotes.find((p) => sameNote(p, n));
       if (same && same.string == null && !n.mute) { unplaced += 1; return strip(n); } // 앞 조각이 빨간 음이면 이것도
       if (same && same.string != null && !used.has(same.string)) {
         used.add(same.string);
-        return n.mute ? { ...n } : { ...strip(n), string: same.string };
+        if (n.mute) return { ...n };
+        if (same.pitch !== n.pitch) return shifted(n, same.pitch - n.pitch, same.string);
+        return { ...strip(n), string: same.string };
       }
+      if (arrange && !same && !n.mute) { dropped += 1; return DROPPED; }
       return null;
     });
     slot.beat.notes = notes.map((n, i) => {
+      if (n === DROPPED) return null;
       if (n) return n;
       const orig = slot.beat.notes[i];
       if (orig.mute) return { ...orig };
@@ -212,9 +294,10 @@ export const assignStrings = (measures, tuning = STANDARD_TUNING) => {
         if (!used.has(s) && fret >= 0 && fret <= MAX_FRET && (!best || fret < best.fret)) best = { s, fret };
       }
       if (best) { used.add(best.s); return { ...strip(orig), string: best.s }; }
+      if (arrange) { dropped += 1; return null; }
       unplaced += 1;
       return strip(orig);
-    });
+    }).filter(Boolean);
     // 앞 조각과 같은 순서로 (앞 조각에 없는 음은 뒤에)
     const order = (n) => {
       const i = prevNotes.findIndex((p) => (n.mute ? p.mute && p.string === n.string : !p.mute && p.pitch === n.pitch));
@@ -223,5 +306,6 @@ export const assignStrings = (measures, tuning = STANDARD_TUNING) => {
     slot.beat.notes.sort((a, b) => order(a) - order(b));
   });
 
-  return { measures: out, unplaced };
+  if (arrange) slots.forEach(({ beat }) => beat.notes.forEach((n) => { delete n[PRE_SHIFT]; }));
+  return { measures: out, unplaced, dropped };
 };

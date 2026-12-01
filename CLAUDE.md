@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 32개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 33개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -41,7 +41,8 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/scoreModel.js` | 악보 데이터 형식, 저장/불러오기, 옛 형식 변환, 시간(tick) 계산 |
 | `src/lib/guitar.js` | 기타 지식: 튜닝, 프렛 계산, `noteId`, `playableOn`, 입력할 때 줄 고르기 `lowestFretString` |
 | `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기 |
-| `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐 |
+| `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐. 편곡 모드(`arrange`)는 음을 빼거나 베이스를 옥타브 올릴 수 있음 |
+| `src/lib/guitarArrange.js` | 기타 편곡 1단계 `arrangeForGuitar`: 음역 맞추기(`foldRange`) + 손에 맞추기(편곡 모드 배치). 아직 화면에 연결 안 됨 |
 | `src/lib/notation.js` | 악보 그리기 (VexFlow): 오선보·큰보표·TAB, 줄 나누기, 줄 단위 캐시 |
 | `src/components/ScoreView.jsx` | 악보 화면. VexFlow 그림 위에 커서·선택·클릭용 SVG를 겹침 |
 | `src/lib/tutorial.js`, `src/components/PianoRoll.jsx` | 튜토(Synthesia식 떨어지는 막대) 계산과 화면 (canvas) |
@@ -60,7 +61,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 { version: 3, bpm, measures: [Measure], instrument?: 'piano', source?: Source }
 Measure = { id, timeSig: { num, den }, beats: [Beat] }
 Beat    = { time, duration, notes: [Note], tieId? }      // 같은 순간에 치는 음 묶음
-Note    = { pitch, string?, sustain? }  또는  { string, mute: true }
+Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 ```
 
 - 시간은 정수 **tick**, 4분음표 = 48 (`TPQ`). 8분 24, 16분 12, 4/4 한 마디 192.
@@ -69,6 +70,7 @@ Note    = { pitch, string?, sustain? }  또는  { string, mute: true }
 - `string`은 기타 줄(1 = 가장 가는 줄). 피아노에서 넣은 음, 기타로 칠 수 없는 음에는 없다.
 - `sustain`: 그 음만 따로 울리는 길이. 소리·튜토에는 반영, 오선보에는 다음 음까지만 그려짐.
 - `tieId`: 같은 값의 비트들이 붙임줄로 한 음 (마디를 넘는 음).
+- `from`: 기타 편곡이 옥타브를 옮긴 음의 원래 높이 (화면에서 다른 색으로 보일 예정). 사용자가 그 음을 직접 옮기면 지울 예정.
 - `instrument`가 없으면 기타. `source`는 MIDI 원곡(악보와 따로 보관하는 참고용).
   줄 정보 트랙(`hasStrings`)이면 원곡 음에도 `string`, `mute`가 있음.
 - 옛 형식(v1, v2)은 불러올 때 자동 변환. 읽을 수 없는 저장 데이터는 `tabEditorScore.unreadable`로 백업.
@@ -167,8 +169,10 @@ Note    = { pitch, string?, sustain? }  또는  { string, mute: true }
 - 길게 누른 음 위로 다른 음이 지나가면 오선보에는 다음 음까지만 그려짐 (여러 성부 미지원).
 - TAB만 보기에서 점음표의 점, 셋잇단 표시 없음. 셋잇단 입력·변환 없음.
 - 악보는 BPM 하나 (곡 중간 템포 변화 없음).
-- 피아노 → 기타 자동 배치는 음을 바꾸지 않음: E2 아래 음, 7음 이상 화음, 다른 방법이 없는 넓은 손 모양은 그대로 (편곡이 필요).
+- 악기 전환(피아노 → 기타)의 자동 배치는 음을 바꾸지 않음: E2 아래 음, 7음 이상 화음, 다른 방법이 없는 넓은 손 모양은 그대로.
+  음을 바꿔 칠 수 있게 하는 것은 편곡(`guitarArrange.js`)이 따로 함 (사용자가 원할 때만).
   울리는 줄은 바로 앞 비트만 봐서, 더 앞에서 길게 울리는 음은 끊길 수 있음.
+- 편곡 1단계의 음역 맞추기는 음 하나씩 옮겨서, E2를 지나 내려가는 베이스(F2 E2 D2 C2)는 중간에서 한 옥타브 뜀 (D3 C3).
 - 소리는 삼각파와 기타음뿐.
 
 ## 다음 할 일 (사용자와 정한 순서 후보)
@@ -179,10 +183,26 @@ Note    = { pitch, string?, sustain? }  또는  { string, mute: true }
    - 그리기는 VexFlow `ChordSymbol` (위첨자 지원). 정할 것: 어디에 보일지(TAB 위, 큰보표 위, 튜토), 코드 다이어그램(운지표)은 나중.
    - 데이터 위치와 입력 방법은 아직 안 정함 (예: 마디에 `chords: [{ time, symbol }]`).
 2. ~~Guitar Pro식 TAB 입력~~ (끝남: TAB 입력 모드). 다음 후보: TAB 모드에 주법 기호 키(h 해머링, p 풀링, s 슬라이드, b 벤딩).
-3. **기타 편곡 (배치 개선은 끝남, 다음은 편곡)**: 배치 전에 칠 수 없는 음을 칠 수 있게 바꾸기.
-   옥타브 옮기기(E2 아래 베이스 등), 화음 줄이기(멜로디·베이스 지키고 겹친 옥타브부터), 넓은 손 모양 정리, 바꾼 곳 표시.
-   정할 것: 바꾼 음을 화면에 표시할지(다른 색), 원래 음을 기억할지. 자세히 논의 후 시작.
-   건반 입력의 줄 고르기도 앞 음의 손 위치를 보게 바꿀지 (지금은 가장 낮은 프렛).
+3. **기타 편곡 (진행 중, 목표: 솔로 핑거스타일)**. 사용자와 정한 순서 (2026-12-01):
+   - **1단계 = 음역 맞추기 + 손에 맞추기 + 바꾼 곳 표시.**
+     - 계산은 끝남 (`guitarArrange.js`, `arrange.test.mjs`).
+       - 음역: E2 아래는 옥타브 올리고 E6 위는 내림, 겹치면 하나로.
+       - 손에 맞추기: 한 비트 최대 4음, 손가락 4개, 넓은 손 모양이면 가운데 음부터 뺌. 베이스는 빼기 전에 한 옥타브 올려 봄, 멜로디는 거의 빼지 않음.
+     - 실제 3곡 결과: 빨간 음, 손 폭 5 이상, 5음 이상 비트 모두 0. 멜로디는 한 음도 안 빠짐.
+       - 샘플 곡: 3750음 → 3316음.
+       - nanmone: 1841음 → 1607음.
+       - piano2: 빠진 음 0, 베이스 6개는 옥타브를 올려 살림.
+     - **남은 것 (화면 연결)**:
+       - 원곡 패널 "기타 악보로 변환"에 자동 적용.
+       - "기타용으로 정리" 버튼(지금 악보).
+       - 옮긴 음(`from`)을 다른 색으로, 직접 옮기면 `from` 지우기.
+       - "옮긴 음 N, 뺀 음 M" 알림.
+     - 악기 전환은 지금처럼 음을 바꾸지 않음 (사용자와 정함).
+   - 2단계 = 역할 정하기(트랙마다 멜로디/베이스/화음/빼기, 기본은 트랙 이름) + 덜어내기.
+     - 덜어내기: 멜로디는 한 번에 한 음, 베이스는 강박 위주, 화음 2~3음, 짧은 잡음 빼기.
+     - 여러 트랙 곡은 1단계 뒤에도 1초에 15음 정도라 이 단계가 필요함.
+   - 3단계 = 난이도 선택, 코드 기호 기능과 연결.
+   - 건반 입력의 줄 고르기도 앞 음의 손 위치를 보게 바꿀지 (지금은 가장 낮은 프렛).
 4. 그 밖: TAB 보기 점음표, 연습 기능(속도·구간 반복), 피아노 소리, 여러 성부, 지판 튜토, 셋잇단·템포 변화.
 5. **노래 → MIDI 변환 서버 연결**: 변환 로직은 비공개 저장소 `raccoon0513/web_tab_server`(폴더 `../web_tab_server`)로 분리함.
    시연 때만 학교 GPU PC에서 켜는 서버. 사이트에 노래 올리기 → 진행 표시 → 결과를 원곡 패널로, 트랙별 분리 소리 미리듣기 예정.
