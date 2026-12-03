@@ -87,7 +87,8 @@ const SCORE = {
     // 피아노에서는 버튼이 없음
     await page.click('button:text-is("피아노")'); await page.waitForTimeout(150);
     assert.equal(await button.count(), 0, 'no arrange button for piano');
-    await page.click('button:text-is("기타")'); await page.waitForTimeout(150);
+    await page.click('button:text-is("기타")'); await page.waitForSelector('.convert-dialog');
+    await page.check('.convert-dialog input[value="plain"]'); await page.click('.convert-dialog-ok'); await page.waitForTimeout(150);
     assert.equal(await button.count(), 1);
 
     // 원곡 → 기타 악보로 변환 (편곡 "칠 수 있게" = 1단계): piano2.mid의 E2 아래 베이스 8개 + 손이 안 닿는 베이스 → 옮김, 뺀 음 없음

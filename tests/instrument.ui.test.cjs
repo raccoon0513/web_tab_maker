@@ -10,6 +10,11 @@ const assert = require('assert');
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('tabEditorScore')));
   const status = () => page.textContent('.status-message');
   const notesAt = async (m, t) => { const d = await saved(); const bt = d.measures[m].beats.find(x => x.time === t); return bt ? bt.notes : []; };
+  // 피아노 → 기타: 묻는 창에서 "그대로"(줄 배치만)를 골라 바꾸기
+  const toGuitarAsIs = async () => {
+    await page.click('button:text-is("기타")'); await page.waitForSelector('.convert-dialog');
+    await page.check('.convert-dialog input[value="plain"]'); await page.click('.convert-dialog-ok'); await page.waitForTimeout(150);
+  };
 
   // 기타: C2 입력 막힘
   await page.click('body', { position: { x: 5, y: 5 } });
@@ -45,8 +50,8 @@ const assert = require('assert');
   await page.keyboard.press('ArrowUp'); await page.waitForTimeout(80);
   assert.ok((await notesAt(0, 0)).some(n => n.pitch === 37), 'piano up');
 
-  // 기타로: 줄 배치, 칠 수 없는 음 빨간 표시
-  await page.click('button:text-is("기타")'); await page.waitForTimeout(150);
+  // 기타로 ("그대로"): 줄 배치, 칠 수 없는 음 빨간 표시
+  await toGuitarAsIs();
   assert.ok(/칠 수 없는 음 2개/.test(await status()), await status());
   assert.deepEqual(await notesAt(0, 0), [{ pitch: 37 }]);
   assert.equal((await notesAt(0, 48)).filter(n => n.string != null).length, 6);
@@ -59,9 +64,9 @@ const assert = require('assert');
   const n0 = await notesAt(0, 0);
   assert.equal(n0.length, 1); assert.equal(n0[0].pitch, 49); assert.equal(n0[0].string, 5, JSON.stringify(n0));
   assert.equal(await page.locator('.unplaced-mark').count(), 1);
-  // 피아노 → 기타 왕복: 줄 정보 유지
+  // 피아노 → 기타 왕복 ("그대로"): 줄 정보 유지
   const before = JSON.stringify(await saved());
-  await page.click('button:text-is("피아노")'); await page.click('button:text-is("기타")'); await page.waitForTimeout(100);
+  await page.click('button:text-is("피아노")'); await toGuitarAsIs();
   assert.equal(JSON.stringify(await saved()), before, 'guitar→piano→guitar lossless');
   // JSON 불러오기로 피아노 악보
   await page.click('button:text-is("피아노")'); await page.reload(); await page.waitForTimeout(200);

@@ -15,7 +15,7 @@ npx playwright install chromium
 ## 실행
 
 ```
-npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 36개 → 요약)
+npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 37개 → 요약)
 npm test -- keyboard grand   # 이름에 keyboard 또는 grand가 들어간 것만
 npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드를 안 고쳤을 때)
 ```
@@ -48,7 +48,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `scoreEdit.test.mjs` | 구간 편집: 펼치기·다시 나누기, Backspace(자리 유지)·Delete(당기기), 붙임줄 묶음, 자리 만들기, 복사·붙여넣기 합치기 규칙, 복제 |
 | `placement.test.mjs` | 줄 자동 배치: 손 폭, 손 이동(예전 방식과 비교), 울리는 줄, 붙임줄, 7음 화음, 다시 배치해도 같음, 200마디 속도 |
 | `arrange.test.mjs` | 기타 편곡 1단계: 음역 맞추기(옥타브, 겹치면 하나로), 한 비트 4음, 넓은 손 모양, 베이스 옥타브 올리기, 멜로디 지키기, 붙임줄, 다시 정리해도 같음, 200마디 속도 |
-| `reduce.test.mjs` | 기타 편곡 2단계(솔로 편곡): 변환 옵션 검사, 트랙 지정은 그 원곡에서만, 자동 역할, 멜로디(큰 소리, 줄기), 베이스 리듬(강박·마디·박, 3/4), 화음(음이름 고르기, 멜로디 아래, 다시 치지 않기), 전체 흐름, 200마디 속도 |
+| `reduce.test.mjs` | 기타 편곡 2단계(솔로 편곡): 변환 옵션 검사, 트랙 지정은 그 원곡에서만, 자동 역할, 멜로디(큰 소리, 줄기), 베이스 리듬(강박·마디·박, 3/4), 화음(음이름 고르기, 멜로디 아래, 다시 치지 않기), 전체 흐름, 편집기 악보 → 원곡 모양(`scoreToSource`: 붙임줄·sustain·뮤트·박자 바뀜), 200마디 속도 |
 | `midi.test.mjs` | MIDI 파일 읽기 (`fixtures/test_song.mid`, `broken.mid`를 새로 만들어 씀) |
 | `midiToScore.test.mjs` | MIDI → 피아노 악보 변환 (격자, 붙임줄, sustain, 박자 변화) |
 | `midiExport.test.mjs` | MIDI 내보내기(줄마다 채널) → 다시 읽기 → 기타/피아노 악보: 줄·뮤트·붙임줄·박자 유지, 보통 MIDI를 줄 정보로 오해하지 않음 |
@@ -66,7 +66,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `wrap.test.cjs` | 창 폭에 따른 툴바 두 줄 배치 |
 | `viewmode.test.cjs` | 오선보/둘 다/TAB 전환, 클릭, 진행 바, 큰 악보 편집 속도 |
 | `grand.test.cjs` | 큰보표, 나눔 음 |
-| `instrument.ui.test.cjs` | 기타/피아노 전환, 빨간 음 |
+| `instrument.ui.test.cjs` | 기타/피아노 전환("그대로"를 골라 줄 배치만), 빨간 음 |
 | `blocked.test.cjs` | 막힌 입력은 커서 그대로 |
 | `clipboard.ui.test.cjs` | 입력 모드 Ctrl+C·X·V·D (Ctrl+C의 C가 건반으로 들어가지 않음) |
 | `tab.ui.test.cjs` | TAB 입력 모드: ↑↓ 줄, 숫자 프렛(두 자리), X, 현재 줄 Backspace, 자동 전진, 지판 클릭, TAB 줄 클릭, Delete, 되돌리기 |
@@ -79,6 +79,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `midiexport.ui.test.cjs` | MIDI 내보내기 버튼 → 그 파일 가져오기 → 기타 악보로 변환하면 TAB 그대로 (E2 아래 빨간 음은 편곡이 옥타브를 올림) |
 | `arrange.ui.test.cjs` | 기타용으로 정리: 버튼, 알림, 보라색(TAB 숫자 색과 오선보 머리), 다시 눌러도 그대로, 되돌리기·다시 하기, 직접 옮기면 보라색 지움, 피아노에서는 버튼 없음, 원곡 → 기타 변환("칠 수 있게")에도 적용 |
 | `guitarconvert.ui.test.cjs` | 기타 변환 옵션 줄: 기본값, 솔로 편곡 알림과 결과, 그대로·칠 수 있게, 세부 옵션 꺼짐, 멜로디 트랙 지정, 화음 0음, 새로고침해도 기억, 다른 원곡이면 트랙 지정은 자동 |
+| `guitarswitch.ui.test.cjs` | 피아노 → 기타로 바꿀 때 묻는 창: 기본값과 포커스, 그대로면 세부 옵션 꺼짐, 열린 동안 편집 키 막힘, Esc 취소, Enter = 솔로 편곡(원곡 없이), 되돌리기, 칠 수 있게, 고른 값 기억, 빈 악보는 창 없이 |
 | `unread.test.cjs` | 읽을 수 없는 저장 데이터 백업 |
 
 ## 새 테스트 쓰기

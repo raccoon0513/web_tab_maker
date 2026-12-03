@@ -2,7 +2,7 @@
 // 기타 편곡 2단계 (guitarReduce.js): 변환 옵션, 자동 역할, 멜로디(한 음, 큰 소리, 줄기), 베이스 리듬, 화음, 전체 흐름, 속도
 import assert from 'node:assert/strict';
 import {
-  reduceForGuitar, guessRoles, normalizeConvertOptions, rolesForSource, GUITAR_CONVERT_DEFAULTS,
+  reduceForGuitar, guessRoles, normalizeConvertOptions, rolesForSource, scoreToSource, SCORE_TRACK_ID, GUITAR_CONVERT_DEFAULTS,
 } from '../src/lib/guitarReduce.js';
 import { sourceToScore } from '../src/lib/midiToScore.js';
 import { arrangeForGuitar } from '../src/lib/guitarArrange.js';
@@ -127,6 +127,33 @@ const arranged = arrangeForGuitar(score.measures);
 const beats = arranged.measures.flatMap((m) => m.beats);
 assert.ok(beats.every((b) => b.notes.length <= 4 && b.notes.every((n) => n.string)), 'playable');
 assert.ok(r.stats.melody + r.stats.bass + r.stats.chord < r.stats.original / 2, `reduced: ${JSON.stringify(r.stats)}`);
+
+// 8-1. 편집기 악보 → 원곡 모양 (원곡 MIDI 없이 솔로 편곡): 붙임줄은 한 음, sustain은 길이, 뮤트는 뺌, 박자 바뀜도 옮김
+const scoreMeasures = [
+  { id: 1, timeSig: { num: 4, den: 4 }, beats: [
+    { time: 0, duration: 48, notes: [{ pitch: 48, sustain: 192 }, { pitch: 72 }] },
+    { time: 48, duration: 48, notes: [{ string: 6, mute: true }, { pitch: 74 }] },
+    { time: 144, duration: 48, tieId: 't1', notes: [{ pitch: 76 }] },
+  ] },
+  { id: 2, timeSig: { num: 3, den: 4 }, beats: [
+    { time: 0, duration: 96, tieId: 't1', notes: [{ pitch: 76 }] },
+    { time: 96, duration: 48, notes: [{ pitch: 43 }, { pitch: 79 }] },
+  ] },
+];
+const fromScore = scoreToSource(scoreMeasures, 90);
+assert.deepEqual(fromScore.tempos, [{ tick: 0, bpm: 90 }]);
+assert.deepEqual(fromScore.timeSignatures, [{ tick: 0, num: 4, den: 4 }, { tick: BAR, num: 3, den: 4 }]);
+assert.deepEqual(fromScore.tracks[0].notes.map((n) => [n.pitch, n.tick, n.duration]),
+  [[48, 0, 192], [72, 0, 48], [74, 48, 48], [76, 144, 144], [43, BAR + 96, 48], [79, BAR + 96, 48]]);
+// 그대로 솔로 편곡 → 격자 → 1단계: 멜로디 C5 D5 E5(붙임줄 하나) G5.
+// 베이스는 1마디 C3 하나 (길게 눌러 3박까지 이어짐. 2마디는 3/4라 첫 박만 보는데 G2는 셋째 박에 시작해 베이스 박이 아님)
+r = reduceForGuitar(fromScore, [SCORE_TRACK_ID], { chordNotes: 0 });
+assert.deepEqual(pitches(part(r, '멜로디')), [72, 74, 76, 79]);
+assert.deepEqual(part(r, '베이스').map((n) => [n.pitch, n.tick, n.duration]), [[48, 0, BAR]]);
+assert.equal(r.roles.melody, '가장 높은 음');
+const soloScore = arrangeForGuitar(sourceToScore(r.source, { trackIds: [1, 2, 3], grid: 32, instrument: 'guitar' }).measures).measures;
+assert.deepEqual(soloScore.map((m) => m.timeSig), [{ num: 4, den: 4 }, { num: 3, den: 4 }], 'time signatures kept');
+assert.ok(soloScore.every((m) => m.beats.every((b) => b.notes.every((n) => n.string))), 'all placed');
 
 // 9. 속도: 200마디, 마디마다 48음
 const big = [];

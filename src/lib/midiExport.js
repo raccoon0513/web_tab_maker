@@ -15,52 +15,17 @@
 
 import { Midi } from '@tonejs/midi';
 import { TPQ, buildMeasureStarts, getTimeSig, sameTimeSig } from './scoreModel.js';
-import { STANDARD_TUNING, STRING_COUNT, noteId } from './guitar.js';
+import { MUTE_CHANNEL, scoreToNoteEvents } from './scoreNotes.js';
+
+// 악보 → 음 목록은 scoreNotes.js (기타 솔로 편곡도 같이 씀). 예전처럼 여기서도 가져다 쓸 수 있게 다시 내보냄
+export { MUTE_CHANNEL, scoreToNoteEvents };
 
 export const MIDI_PPQ = 480;                 // 내보내는 파일의 해상도 (보통 쓰는 값)
 const TICK_SCALE = MIDI_PPQ / TPQ;           // 우리 tick(4분음표 = 48) → MIDI tick
-export const MUTE_CHANNEL = 7;               // 사람이 보는 채널 번호 (1~16)
 const VELOCITY = 0.8;
 
 // General MIDI 악기 번호 (0부터)
 const PROGRAM = { guitar: 25, mute: 28, piano: 0 }; // 스틸 기타, 뮤트 기타, 그랜드 피아노
-
-// 악보의 음을 시작·끝(우리 tick)과 채널이 붙은 목록으로 펼침. 붙임줄로 이어진 같은 음은 하나로 합침
-export const scoreToNoteEvents = (measures, instrument = 'guitar') => {
-  const starts = buildMeasureStarts(measures);
-  const isGuitar = instrument !== 'piano';
-  const events = [];
-  const tied = new Map(); // `${tieId}|${noteId}` → 이어 붙일 수 있는 마지막 음
-
-  measures.forEach((m, mi) => {
-    m.beats.forEach((b) => {
-      const abs = starts[mi] + b.time;
-      b.notes.forEach((n) => {
-        if (n.mute && !isGuitar) return; // 피아노에는 뮤트가 없음
-        const length = n.sustain || b.duration;
-        const key = b.tieId ? `${b.tieId}|${noteId(n)}` : null;
-        const prev = key && tied.get(key);
-        if (prev && prev.end >= abs) {
-          // 붙임줄: 앞 음에 이어지면 다시 치지 않고 길이만 늘림
-          prev.end = Math.max(prev.end, abs + length);
-          return;
-        }
-        let channel = 1;
-        let pitch = n.pitch;
-        if (isGuitar && n.mute) {
-          channel = MUTE_CHANNEL;
-          pitch = STANDARD_TUNING[n.string];
-        } else if (isGuitar && n.string >= 1 && n.string <= STRING_COUNT) {
-          channel = n.string;
-        }
-        const ev = { channel, pitch, start: abs, end: abs + length };
-        events.push(ev);
-        if (key) tied.set(key, ev);
-      });
-    });
-  });
-  return events;
-};
 
 const trackNameOf = (channel, instrument) => {
   if (instrument === 'piano') return 'Piano';

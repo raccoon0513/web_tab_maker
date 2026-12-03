@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 36개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 37개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -43,7 +43,9 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기 |
 | `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐. 편곡 모드(`arrange`)는 음을 빼거나 베이스를 옥타브 올릴 수 있음 |
 | `src/lib/guitarArrange.js` | 기타 편곡 1단계 `arrangeForGuitar`: 음역 맞추기(`foldRange`) + 손에 맞추기(편곡 모드 배치). 원곡 → 기타 변환과 "기타용으로 정리" 버튼이 씀 |
-| `src/lib/guitarReduce.js` | 기타 편곡 2단계 `reduceForGuitar`: 원곡을 멜로디 + 베이스 + 화음으로 덜어냄 (솔로 편곡). 기타 변환 옵션 목록·기본값·검사도 여기 |
+| `src/lib/guitarReduce.js` | 기타 편곡 2단계 `reduceForGuitar`: 원곡을 멜로디 + 베이스 + 화음으로 덜어냄 (솔로 편곡). 기타 변환 옵션 목록·기본값·검사, 편집기 악보 → 원곡 모양 `scoreToSource`도 여기 |
+| `src/components/GuitarSwitchDialog.jsx` | 피아노 → 기타로 바꿀 때 묻는 창 (그대로 / 칠 수 있게 / 솔로 편곡) |
+| `src/lib/scoreNotes.js` | 악보 → 음 목록(시작·끝 tick, 채널) `scoreToNoteEvents`. MIDI 내보내기와 솔로 편곡이 같이 씀 (MIDI 라이브러리를 부르지 않게 따로 둠) |
 | `src/lib/notation.js` | 악보 그리기 (VexFlow): 오선보·큰보표·TAB, 줄 나누기, 줄 단위 캐시 |
 | `src/components/ScoreView.jsx` | 악보 화면. VexFlow 그림 위에 커서·선택·클릭용 SVG를 겹침 |
 | `src/lib/tutorial.js`, `src/components/PianoRoll.jsx` | 튜토(Synthesia식 떨어지는 막대) 계산과 화면 (canvas) |
@@ -51,7 +53,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/components/FretboardPanel.jsx` | 아래 기타 지판 (TAB 입력 모드에서만): 클릭 입력, 현재 줄, 커서 자리 음 |
 | `src/lib/midiImport.js` | MIDI 파일 → 원곡 데이터 (`@tonejs/midi`), 줄마다 채널인 기타 MIDI 알아보기 |
 | `src/lib/midiToScore.js` | 원곡 → 피아노/기타 악보 (퀀타이즈, 마디 나누기, 붙임줄, 줄·뮤트 넘기기) |
-| `src/lib/midiExport.js` | 악보 → MIDI 파일 (기타는 줄마다 채널) |
+| `src/lib/midiExport.js` | 악보 → MIDI 파일 (기타는 줄마다 채널). `scoreToNoteEvents`, `MUTE_CHANNEL`은 scoreNotes.js에서 가져와 다시 내보냄 |
 | `src/lib/audio.js` | 소리 (Web Audio API 직접 사용): 삼각파, 기타음(Karplus-Strong), EQ, 메트로놈 |
 | `src/components/Icons.jsx` | 툴바 아이콘 |
 | `tests/` | 테스트와 실행 스크립트. 자세한 것은 `tests/README.md` |
@@ -85,7 +87,13 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 - 기타: E2~E6, 한 박자 최대 6음(줄 수). TAB 있음.
 - 피아노: A0~C8, 개수 제한 없음. TAB 없음, 오선보는 큰보표 고정. 줄 이동(Ctrl+↑↓)·뮤트 기호 없음. 화음은 동시에 울림.
 - 기타 → 피아노: 음 그대로, 줄 정보도 남김 (돌아오면 TAB 그대로).
-- 피아노 → 기타: `assignStrings`(stringPlacement.js)로 줄 배치. 칠 수 있는 줄에 이미 있는 음은 그대로(손 위치의 기준점),
+- **피아노 → 기타**: 악보에 음이 있으면 묻는 창(`GuitarSwitchDialog`, `.convert-dialog`)이 뜸 (2026-12-03 사용자 결정, 빈 악보는 바로).
+  그대로(아래 `assignStrings` 줄 배치만, 빨간 음 남음) / 칠 수 있게(`arrangeForGuitar`) / 솔로 편곡(지금 악보를 `scoreToSource`로 펼쳐
+  `reduceForGuitar` → `sourceToScore`(32분 격자) → `arrangeForGuitar`, 멜로디·베이스는 자동). 솔로 편곡 세부: 베이스 리듬, 화음 음 수, 화음 간격.
+  기본으로 골라진 값과 고른 값은 원곡 패널 "기타 변환" 옵션과 같은 설정(`tabEditorGuitarConvert`). 취소는 기억 안 함.
+  창이 열리면 고른 방식 라디오에 포커스 (방향키로 바꾸고 Enter = 바꾸기, Esc = 취소). 열린 동안 편집 단축키는 막힘(`isGuitarSwitchOpen`).
+  바꾼 결과는 되돌리기 한 번으로 피아노 악보로 돌아감.
+- 줄 배치(`assignStrings`, stringPlacement.js): 칠 수 있는 줄에 이미 있는 음은 그대로(손 위치의 기준점),
   붙임줄 뒤 조각은 앞 조각과 같은 줄. 줄 없는 음은 곡 전체에서 점수 합이 가장 작은 배치(동적 계획법, 비트마다 후보 최대 60개):
   손 폭(개방현 제외 프렛 차이 3까지 0점, 4는 3점, 5 이상은 칸마다 50점) + 손 이동(4프렛 창을 옮긴 거리 1점/프렛)
   + 울리는 줄에 다른 음(6점, 바로 앞 비트만 봄) + 낮은 포지션 선호(0.15점/프렛) + 뺀 음(음 높이 × 0.5점: 멜로디를 지킴).
@@ -94,7 +102,7 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 - **기타용으로 정리** (툴바 악기 옆 `.arrange-button`, 기타일 때만 보임): `arrangeForGuitar`로 지금 악보를 칠 수 있게 바꿈 (솔로 핑거스타일).
   음역 밖은 옥타브를 옮김(보라색), 한 비트 최대 4음, 손가락 4개, 손이 안 닿으면 가운데 음부터 빼고 베이스는 한 옥타브 올려 봄, 멜로디는 지킴.
   알림 "옮긴 음 N개(보라색), 뺀 음 M개". 바뀐 게 없으면 "이미 기타로 칠 수 있는 악보" (되돌리기 기록 안 함). Ctrl+Z로 되돌림.
-  악기 전환(피아노 → 기타)은 음을 바꾸지 않고, 빨간 음이 있으면 이 버튼을 안내함.
+  악기 전환 창에서 "그대로"를 골라 빨간 음이 남으면 이 버튼을 안내함.
   못 놓는 음은 줄 없이 남기고 **빨간색**(오선보 빨간 머리, TAB 위 빨간 ?). ↑↓로 옮기면 칠 수 있는 높이에서 자동으로 줄에 놓임.
 - 음 하나를 가리킬 때는 `noteId(note)`: 줄이 있으면 `s3`, 없으면 `p60`. 선택·삭제·이동이 모두 이걸 씀.
 
@@ -189,8 +197,8 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 - 길게 누른 음 위로 다른 음이 지나가면 오선보에는 다음 음까지만 그려짐 (여러 성부 미지원).
 - TAB만 보기에서 점음표의 점, 셋잇단 표시 없음. 셋잇단 입력·변환 없음.
 - 악보는 BPM 하나 (곡 중간 템포 변화 없음).
-- 악기 전환(피아노 → 기타)의 자동 배치는 음을 바꾸지 않음: E2 아래 음, 7음 이상 화음, 다른 방법이 없는 넓은 손 모양은 그대로.
-  음을 바꿔 칠 수 있게 하는 것은 편곡(`guitarArrange.js`)이 따로 함 (사용자가 원할 때만).
+- 줄 배치만(`assignStrings`, 악기 전환 "그대로")은 음을 바꾸지 않음: E2 아래 음, 7음 이상 화음, 다른 방법이 없는 넓은 손 모양은 그대로.
+  음을 바꿔 칠 수 있게 하는 것은 편곡(`guitarArrange.js`, `guitarReduce.js`)이 따로 함 (사용자가 고를 때만).
   울리는 줄은 바로 앞 비트만 봐서, 더 앞에서 길게 울리는 음은 끊길 수 있음.
 - 편곡 1단계의 음역 맞추기는 음 하나씩 옮겨서, E2를 지나 내려가는 베이스(F2 E2 D2 C2)는 중간에서 한 옥타브 뜀 (D3 C3).
 - 소리는 삼각파와 기타음뿐.
@@ -210,7 +218,7 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
        - 피아노 독주 곡(피아노·베이스): 1841음 → 1607음.
        - piano2: 빠진 음 0, 베이스 6개는 옥타브를 올려 살림.
      - 옮긴 음 색은 처음에 파란색으로 정했으나, 파란색이 "선택" 표시라 보라색으로 바꿈 (사용자에게 알림).
-     - 악기 전환은 지금처럼 음을 바꾸지 않음 (사용자와 정함).
+     - 처음엔 악기 전환이 음을 바꾸지 않기로 했으나, 2026-12-03에 "바꿀 때 묻는 창"으로 바꿈 (위 "피아노 → 기타").
    - ~~2단계 = 역할 + 덜어내기~~ (끝남, 2026-12-02. 동작은 위 MIDI "기타 변환 옵션", 테스트 `reduce.test.mjs`, `guitarconvert.ui.test.cjs`).
      - 사용자 결정: 트랙 표에 역할 열을 만들지 않고 "변환할 때 옵션으로 고르기"(옵션 줄). 난이도 단계를 따로 두지 않고 옵션에 흡수.
      - 설계와 달라진 점 (사용자에게 알림): 자동 베이스를 "Bass 트랙"이 아니라 "멜로디 아닌 음 중 가장 낮은 음"으로.

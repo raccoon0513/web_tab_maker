@@ -59,8 +59,10 @@
          .fretboard              줄 6 × 프렛 0~24 칸 (.fret-cell, .is-open 개방현 칸, .is-current-string 현재 줄)
                                  (.fret-string-line 줄, .fret-dot 커서 자리의 음, .fret-mute 뮤트 X, .fret-inlay 자개 점)
          .fret-numbers           프렛 번호 줄 (.fret-number, .is-marked 점 있는 프렛)
-     .help-backdrop          단축키 안내 창 뒤 배경
+     .help-backdrop          창 뒤 배경 (단축키 안내, 기타로 바꾸기 창이 같이 씀)
        .help-dialog            단축키 안내 창
+       .convert-dialog         피아노 → 기타로 바꾸기 창 (.convert-dialog-mode 편곡 방식 하나, .is-checked 고른 것,
+                               .convert-dialog-options 솔로 편곡 세부, .convert-dialog-ok 바꾸기 버튼)
    ─────────────────────────────────────────────────────────────────────────── */
 
 :root,
@@ -592,3 +594,34 @@ kbd {
 .help-dialog td { padding: 4px 0; border-bottom: 1px solid var(--chrome-2); vertical-align: top; }
 .help-dialog td:first-child { width: 150px; }
 .help-dialog .close-row { display: flex; justify-content: flex-end; margin-top: 14px; }
+
+/* --- 피아노 → 기타로 바꾸기 창 --- */
+
+.convert-dialog {
+  width: min(500px, 92vw);
+  background: var(--page);
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 16px 20px 18px;
+}
+.convert-dialog:focus { outline: none; }
+.convert-dialog h2 { font-size: 15px; margin: 0 0 4px; }
+.convert-dialog-hint { margin: 6px 0 10px; color: var(--muted); font-size: 12px; }
+.convert-dialog-modes { display: flex; flex-direction: column; gap: 6px; }
+.convert-dialog-mode {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--chrome-2);
+  cursor: pointer;
+}
+.convert-dialog-mode.is-checked { border-color: var(--accent); background: var(--accent-soft); }
+.convert-dialog-mode-label { font-weight: 600; white-space: nowrap; }
+.convert-dialog-mode-desc { color: var(--muted); font-size: 12px; }
+.convert-dialog-options { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 0 30px; color: var(--muted); font-size: 12px; }
+.convert-dialog-option { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.convert-dialog-option select:disabled { opacity: 0.45; }
+.convert-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.convert-dialog-ok { color: var(--accent); font-weight: 600; }

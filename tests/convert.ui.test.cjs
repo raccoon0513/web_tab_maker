@@ -37,8 +37,9 @@ const assert = require('assert');
     await page.click('button:text-is("튜토")'); await page.waitForTimeout(100);
     await page.keyboard.press(' '); await page.waitForTimeout(500); await page.keyboard.press(' ');
     await page.click('button:text-is("오선보")');
-    // 기타로 바꾸면 줄 배치
-    await page.click('button:text-is("기타")'); await page.waitForTimeout(150);
+    // 기타로 바꾸면 묻는 창 → "그대로" = 줄 배치만
+    await page.click('button:text-is("기타")'); await page.waitForSelector('.convert-dialog');
+    await page.check('.convert-dialog input[value="plain"]'); await page.click('.convert-dialog-ok'); await page.waitForTimeout(150);
     d = await saved(); assert.equal(d.instrument, undefined);
     assert.ok(/기타로 바꿨습니다/.test(await page.textContent('.status-message')));
     // 아무 트랙도 없으면 버튼 꺼짐

@@ -30,9 +30,10 @@ import { STANDARD_TUNING as TUNING, LOWEST_PITCH, STRING_COUNT, MAX_FRET, noteOn
 import { assignStrings } from './lib/stringPlacement';
 import { arrangeForGuitar } from './lib/guitarArrange';
 import {
-  reduceForGuitar, normalizeConvertOptions, rolesForSource,
+  reduceForGuitar, normalizeConvertOptions, rolesForSource, scoreToSource, SCORE_TRACK_ID,
   GUITAR_MODES, BASS_RHYTHMS, CHORD_NOTE_CHOICES, CHORD_SPANS,
 } from './lib/guitarReduce';
+import GuitarSwitchDialog from './components/GuitarSwitchDialog';
 import { PIANO_LOWEST, PIANO_HIGHEST } from './lib/tutorial';
 
 // --- 상수 모음 ---
@@ -764,7 +765,8 @@ export default function TabEditor() {
 
   // 악기 전환
   //   기타 → 피아노: 음은 그대로, 줄 정보도 지우지 않음 (다시 기타로 오면 TAB이 그대로)
-  //   피아노 → 기타: 줄이 맞는 음은 그대로, 나머지는 가장 낮은 프렛에 배치. 못 놓는 음은 빨간색으로 남김
+  //   피아노 → 기타: 음이 있으면 어떻게 바꿀지 창(GuitarSwitchDialog)에서 묻고 switchToGuitar. 빈 악보면 바로
+  const [isGuitarSwitchOpen, setIsGuitarSwitchOpen] = useState(false);
   const changeInstrument = (next) => {
     if (next === instrument) return;
     if (playbackState !== 'STOPPED') handleStop();
@@ -775,12 +777,46 @@ export default function TabEditor() {
       showStatus("피아노로 바꿨습니다. 음 범위와 개수 제한이 없고, 큰보표로 봅니다.");
       return;
     }
-    const { measures, unplaced } = assignStrings(score);
-    setScore(measures);
+    if (hasPitchedNotes) { setIsGuitarSwitchOpen(true); return; }
+    switchToGuitar({ mode: 'plain' }, false);
+  };
+
+  // 피아노 → 기타 (창에서 고른 방식). remember: 고른 방식을 원곡 패널 "기타 변환" 옵션에도 기억
+  //   그대로: 줄이 맞는 음은 그대로, 나머지는 자동 배치, 못 놓는 음은 빨간색
+  //   칠 수 있게: arrangeForGuitar (= "기타용으로 정리")
+  //   솔로 편곡: 지금 악보를 원곡 모양으로 펼쳐(scoreToSource) 덜어낸 뒤(reduceForGuitar) 다시 악보로, 그리고 arrangeForGuitar
+  const switchToGuitar = (choice, remember = true) => {
+    setIsGuitarSwitchOpen(false);
+    if (remember) {
+      setGuitarOptions(prev => ({
+        ...prev, mode: choice.mode, bassRhythm: choice.bassRhythm, chordNotes: choice.chordNotes, chordSpan: choice.chordSpan,
+      }));
+    }
+    if (choice.mode === 'plain') {
+      const { measures, unplaced } = assignStrings(score);
+      setScore(measures);
+      setInstrument('guitar');
+      showStatus(unplaced > 0
+        ? `기타로 바꿨습니다. 기타로 칠 수 없는 음 ${unplaced}개는 빨간색으로 표시했습니다 (E2보다 낮거나 줄이 모자람). '기타용으로 정리'를 누르면 칠 수 있게 바꿉니다.`
+        : "기타로 바꿨습니다. 모든 음을 줄에 배치했습니다.", unplaced > 0);
+      return;
+    }
+    if (choice.mode === 'playable') {
+      const result = arrangeForGuitar(score);
+      setScore(result.measures);
+      setInstrument('guitar');
+      showStatus(`기타로 바꿨습니다 (칠 수 있게): ${arrangeSummary(result)}. 되돌리려면 Ctrl+Z.`);
+      return;
+    }
+    const reduced = reduceForGuitar(scoreToSource(score, bpm), [SCORE_TRACK_ID], { ...choice, melody: 'auto', bass: 'auto' });
+    const converted = sourceToScore(reduced.source, { trackIds: reduced.source.tracks.map(t => t.id), grid: 32, instrument: 'guitar' });
+    const result = arrangeForGuitar(converted.measures);
+    setScore(result.measures);
     setInstrument('guitar');
-    showStatus(unplaced > 0
-      ? `기타로 바꿨습니다. 기타로 칠 수 없는 음 ${unplaced}개는 빨간색으로 표시했습니다 (E2보다 낮거나 줄이 모자람). '기타용으로 정리'를 누르면 칠 수 있게 바꿉니다.`
-      : "기타로 바꿨습니다. 모든 음을 줄에 배치했습니다.", unplaced > 0);
+    setCursor({ mIndex: 0, time: 0 });
+    const { melody, bass, chord, original } = reduced.stats;
+    showStatus(`기타로 바꿨습니다 (솔로 편곡): 멜로디 ${melody}음, 베이스 ${bass}음, 화음 ${chord}음 / 원래 ${original}음. `
+      + `${arrangeSummary(result)}. 되돌리려면 Ctrl+Z.`);
   };
 
   // 모드 전환 (단축키와 도구 줄 버튼이 같이 씀). 선택 모드로 들어가면 커서에서 가장 가까운 노트를 선택
@@ -1840,6 +1876,8 @@ export default function TabEditor() {
       if (e.key === 'Escape') setIsHelpOpen(false);
       return;
     }
+    // 기타로 바꾸기 창이 열려 있으면 편집 키는 막음 (Esc·Enter는 창이 직접 처리)
+    if (isGuitarSwitchOpen) return;
 
     // 스페이스바: 재생 / 녹음 / 정지 토글
     if (e.key === ' ') {
@@ -2010,7 +2048,7 @@ export default function TabEditor() {
       setRangeAnchor(null);
       setCursor(moveCursor(score, cursor, -currentStep));
     }
-  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view]);
+  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view]);
 
   const handleKeyUp = useCallback((e) => {
     const key = e.key.toLowerCase();
@@ -2369,6 +2407,12 @@ export default function TabEditor() {
         )}
       </div>
 
+      {/* 피아노 → 기타로 바꿀 때 묻는 창 */}
+      {isGuitarSwitchOpen && (
+        <GuitarSwitchDialog options={guitarOptions} onConfirm={(choice) => switchToGuitar(choice)}
+          onCancel={() => { setIsGuitarSwitchOpen(false); showStatus("기타로 바꾸지 않았습니다."); }} />
+      )}
+
       {/* 단축키 안내 */}
       {isHelpOpen && (
         <div className="help-backdrop" onClick={() => setIsHelpOpen(false)}>
@@ -2421,7 +2465,7 @@ export default function TabEditor() {
             <h3>보기</h3>
             <table><tbody>
               <tr><td>오선보 / 둘 다 / TAB</td><td>악보 표시 방식. 편집과 재생은 어느 보기에서나 같음</td></tr>
-              <tr><td>기타 / 피아노</td><td>악기. 기타: E2 이상, 한 박자 6음까지, TAB 있음. 피아노: 음 범위·개수 제한 없음, 큰보표로 봄. 피아노 → 기타로 바꾸면 줄을 자동으로 정하고, 칠 수 없는 음은 빨간색(TAB 위 ?)으로 남김. ↑↓로 옮기면 줄에 놓임</td></tr>
+              <tr><td>기타 / 피아노</td><td>악기. 기타: E2 이상, 한 박자 6음까지, TAB 있음. 피아노: 음 범위·개수 제한 없음, 큰보표로 봄. 피아노 → 기타로 바꾸면 어떻게 바꿀지 묻는 창이 뜸: 그대로(줄만 자동으로 정하고 칠 수 없는 음은 빨간색, TAB 위 ?, ↑↓로 옮기면 줄에 놓임) / 칠 수 있게("기타용으로 정리"와 같음) / 솔로 편곡(멜로디 + 베이스 + 화음으로 덜어냄). 고른 값은 원곡 패널의 기타 변환 옵션과 함께 기억</td></tr>
               <tr><td>기타용으로 정리</td><td>기타 악보를 기타로 칠 수 있게 바꿈 (솔로 핑거스타일 기준). 음역 밖의 음은 옥타브를 옮겨 보라색으로 표시, 한 박자 4음까지, 손이 닿지 않으면 가운데 음부터 빼고 베이스는 한 옥타브 올려 봄 (멜로디는 지킴). 보라색 음을 ↑↓로 직접 옮기면 보라색이 사라짐. Ctrl+Z로 되돌림</td></tr>
               <tr><td>높은음 / 큰보표</td><td>오선보 종류. 높은음: 기타 관례대로 실제 소리보다 한 옥타브 높게 (음자리표 아래 8). 큰보표: 피아노 악보처럼 높은음자리표 + 낮은음자리표, 실제 소리 높이</td></tr>
               <tr><td>나눔</td><td>큰보표에서 이 음부터 위는 높은음자리표, 아래는 낮은음자리표</td></tr>

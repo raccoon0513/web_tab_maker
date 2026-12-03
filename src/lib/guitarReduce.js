@@ -21,7 +21,8 @@
 //         멜로디 아래, 베이스 위에서 멜로디에 가장 가까운 높이로 놓는다. 앞 구간과 같은 화음이면 다시 치지 않고 늘린다
 // 박자는 원곡의 박자표를 따르고(midiToScore와 같은 마디 나누기), 강박은 4/4면 1·3박, 6/8이면 1·4번째 8분, 홀수 박자면 첫 박.
 
-import { TPQ, TIME_SIG_DENOMINATORS, MAX_TIME_SIG_NUM } from './scoreModel.js';
+import { TPQ, TIME_SIG_DENOMINATORS, MAX_TIME_SIG_NUM, buildMeasureStarts, getTimeSig, sameTimeSig } from './scoreModel.js';
+import { scoreToNoteEvents } from './scoreNotes.js';
 
 export const GUITAR_MODES = Object.freeze([
   { id: 'plain', label: '그대로', title: '줄 배치만 (칠 수 없는 음은 빨간색으로 남음)' },
@@ -234,6 +235,31 @@ const buildChords = (pool, melody, bass, measures, count, span) => {
     });
   });
   return out;
+};
+
+// --- 편집기 악보에서 바로 (원곡 MIDI 없이) ---
+
+// 편집기 악보 → 원곡 모양 (트랙 하나 '악보'). 피아노 → 기타로 바꿀 때 솔로 편곡의 재료로 씀.
+// 뮤트는 빼고, 붙임줄로 이어진 음은 한 음으로, sustain은 그 음의 길이로. 마디마다 바뀌는 박자도 옮김
+export const SCORE_TRACK_ID = 1;
+export const scoreToSource = (measures, bpm) => {
+  const starts = buildMeasureStarts(measures);
+  const timeSignatures = [];
+  measures.forEach((m, i) => {
+    const sig = getTimeSig(m);
+    if (i === 0 || !sameTimeSig(sig, getTimeSig(measures[i - 1]))) timeSignatures.push({ tick: starts[i], num: sig.num, den: sig.den });
+  });
+  const notes = scoreToNoteEvents(measures, 'piano')
+    .map((e) => ({ pitch: e.pitch, tick: e.start, duration: e.end - e.start, velocity: 80 }))
+    .sort((a, b) => a.tick - b.tick || a.pitch - b.pitch);
+  return {
+    title: '악보',
+    importedAt: null,
+    tempos: [{ tick: 0, bpm }],
+    timeSignatures: timeSignatures.length ? timeSignatures : [{ tick: 0, num: 4, den: 4 }],
+    durationTicks: Math.max(0, ...notes.map((n) => n.tick + n.duration)),
+    tracks: [{ id: SCORE_TRACK_ID, name: '악보', instrument: '악보', family: 'score', channel: 1, isDrum: false, notes }],
+  };
 };
 
 // --- 전체 ---

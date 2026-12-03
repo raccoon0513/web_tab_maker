@@ -13,7 +13,7 @@ git checkout week1-midi-import
 git pull
 npm install
 npx playwright install chromium
-npm test        # 36개 모두 통과해야 정상 (빌드 → 미리보기 서버 → Playwright)
+npm test        # 37개 모두 통과해야 정상 (빌드 → 미리보기 서버 → Playwright)
 npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ```
 
@@ -24,7 +24,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ## 2. 먼저 읽을 것
 
 1. `CLAUDE.md`: 작업 규칙, 지금까지 정한 기능, 데이터 형식, 함정, 다음 할 일
-2. `tests/README.md`: 테스트 36개가 각각 무엇을 확인하는지
+2. `tests/README.md`: 테스트 37개가 각각 무엇을 확인하는지
 3. `src/index.css` 맨 위 **화면 목차**: 화면 부분 = 클래스 이름
 
 ## 3. 꼭 지킬 작업 규칙 (사용자가 정한 것, 요약)
@@ -54,17 +54,19 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 | `a56a983` | 커밋 규칙 바꿈: 단계마다 커밋·push, 배포는 요청할 때만 |
 | `f50f557` | **기타 편곡 1단계 계산** (`guitarArrange.js`): 음역 맞추기, 한 비트 4음, 손 모양, 베이스 옥타브 올리기 |
 | `d49a9bc` | **기타 편곡 1단계 화면**: "기타용으로 정리" 버튼, 원곡 → 기타 변환에 편곡 적용, 옮긴 음 보라색, 직접 옮기면 표시 지움. 선택 표시 TAB 숫자 위치 4px 어긋남도 고침 |
-| (이 커밋) | **기타 편곡 2단계** (`guitarReduce.js`): 원곡 패널 "기타 변환" 옵션 줄 (그대로 / 칠 수 있게 / 솔로 편곡, 멜로디·베이스 트랙, 베이스 리듬, 화음 음 수·간격). 솔로 편곡은 멜로디 + 베이스 + 화음으로 덜어냄 |
+| `83d673c` | **기타 편곡 2단계** (`guitarReduce.js`): 원곡 패널 "기타 변환" 옵션 줄 (그대로 / 칠 수 있게 / 솔로 편곡, 멜로디·베이스 트랙, 베이스 리듬, 화음 음 수·간격). 솔로 편곡은 멜로디 + 베이스 + 화음으로 덜어냄 |
+| `c7db3c3` | 악보를 끌 때 브라우저가 음표 글자를 텍스트로 선택하지 않게 (`.score-paper` `user-select: none`) |
+| (이 커밋) | **피아노 → 기타로 바꿀 때 묻는 창** (`GuitarSwitchDialog`): 그대로 / 칠 수 있게 / 솔로 편곡. 원곡 없이 지금 악보로도 솔로 편곡 (`scoreToSource`) |
 
 자세한 동작은 `CLAUDE.md`의 "지금까지 정한 것 → 입력 / MIDI" 항목.
 
 ## 5. 지금 상태
 
-- 작업 트리 깨끗함. 테스트 36개 통과.
+- 작업 트리 깨끗함. 테스트 37개 통과.
 - **기타 편곡 1·2단계 끝** (솔로 핑거스타일). 실제 곡에서 찾은 다음 개선 후보(멜로디 옥타브 내리기, 피아노 줄기 보완)는 `CLAUDE.md` 다음 할 일 3번.
 - 시험용 실제 곡 MIDI는 사용자가 따로 보관한다 (이 저장소에는 없음, 공개 저장소라 곡 이름도 적지 않음). 사이트 "MIDI 가져오기"로 열어 봄.
 - **배포됨 (2026-12-02)**: `83d673c`(기타 편곡 2단계)까지 사이트에 있다 (gh-pages `d737271`, https://raccoon0513.github.io/web_tab_maker/).
-  그 뒤 작업은 다시 `npm run deploy` (사용자 요청 시).
+  그 뒤 작업(`c7db3c3` 끌기 선택 막기, 악기 전환 창)은 아직 사이트에 없다. 다시 `npm run deploy` (사용자 요청 시).
 - `npx eslint src`의 오류 9개는 **원래 있던 것**(App.jsx 5개: setState in effect 2, 안 쓰는 변수 3 / ScoreView.jsx 3개 / PianoRoll.jsx 1개: 그리는 중 ref 읽기). 새로 만들지 않도록만 주의.
 - 발표 자료(4주차 PPT 8장)는 `Claude outputs/`(git 제외)에만 있다. 다른 컴퓨터에는 없다.
 
@@ -99,4 +101,4 @@ Guitar Pro와 비교한 남은 차이(사용자와 정리한 것): 주법 기호
 
 ## 9. 새 세션의 첫 메시지 예시
 
-> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 36개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.
+> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 37개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.
