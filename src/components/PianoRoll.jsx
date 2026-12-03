@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { keyRange, layoutKeys, notesInWindow, formatClock, measureAt } from '../lib/tutorial';
 
-export const START_TIME = -1.5;     // 처음 위치: 첫 음이 건반 조금 위에서 떨어지기 시작
+export const START_TIME = -1.5;     // 처음 위치: 악보 맨 앞(timeline.start)보다 이만큼 앞. 첫 음이 건반 조금 위에서 떨어지기 시작
 const PIXELS_PER_SEC = 140;         // 떨어지는 속도
 const KEYBOARD_HEIGHT = 110;
 const BLACK_KEY_HEIGHT = 0.62;      // 검은 건반 길이 (흰 건반 대비)
@@ -197,7 +197,7 @@ export default function PianoRoll({ timeline, theme, playing, controlRef }) {
       if (playingRef.current) return;
       e.preventDefault();
       const next = timeRef.current + e.deltaY * WHEEL_SEC_PER_PX;
-      timeRef.current = Math.min(timeline.duration, Math.max(START_TIME, next));
+      timeRef.current = Math.min(timeline.duration, Math.max(timeline.start + START_TIME, next));
       drawRef.current();
     };
     wrap.addEventListener('wheel', onWheel, { passive: false });

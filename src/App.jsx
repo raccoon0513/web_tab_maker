@@ -9,7 +9,7 @@ import ScoreView, { findMeasure, measureSpanY } from './components/ScoreView';
 import PianoRoll from './components/PianoRoll';
 import KeyboardPanel from './components/KeyboardPanel';
 import FretboardPanel from './components/FretboardPanel';
-import { buildScoreTimeline, measureTime, measureAt } from './lib/tutorial';
+import { buildScoreTimeline, measureTime, measureAt, retimeTimeline } from './lib/tutorial';
 import { sourceToScore, GRID_CHOICES, DEFAULT_GRID } from './lib/midiToScore';
 import { scoreToMidi, MUTE_CHANNEL } from './lib/midiExport';
 import { clearRange, deleteRange, beatSpanAt, nextBeatAfter, tieStartAt, copyRange, pasteAt, duplicateRange } from './lib/scoreEdit';
@@ -18,7 +18,7 @@ import {
   playTone, playPercussiveMute, playMetronomeClick, releaseVoice,
   setToneMode, TONE_BASIC, TONE_PLUCK, setPluckBrightness, DEFAULT_PLUCK_BRIGHTNESS,
   setEq, DEFAULT_EQ, EQ_MIN_DB, EQ_MAX_DB,
-  decodeAudioFile, playOriginal, fadeOutOriginal,
+  decodeAudioFile, playOriginal, fadeOutOriginal, setOriginalVolume, setBusScoreVolume,
 } from './lib/audio';
 import { parseSyncJson, syncOfSource, makeTimeMap, clampOffset, MAX_SYNC_OFFSET, SYNC_OFFSET_STEP } from './lib/audioSync';
 import {
@@ -490,8 +490,6 @@ export default function TabEditor() {
   const hasPitchedNotes = useMemo(() => score.some(m => m.beats.some(b => b.notes.some(n => !n.mute))), [score]);
   // 튜토를 골라 뒀어도 악보에 음이 없으면 악보 화면을 보여줌 (고른 값은 그대로 저장)
   const isTutorialView = view === VIEW_TUTORIAL && hasPitchedNotes;
-  // 튜토: 악보를 초 단위 타임라인으로 (악보 BPM 기준). 편집 중엔 계산하지 않음
-  const timeline = useMemo(() => (isTutorialView ? buildScoreTimeline(score, bpm) : null), [isTutorialView, score, bpm]);
   // 실제로 그릴 악보 보기: 튜토를 골랐으면 둘 다, 피아노는 TAB이 없으므로 오선보만
   const scoreView = isPiano ? VIEW_STAFF : (view === VIEW_TUTORIAL ? VIEW_BOTH : view);
   // 실제로 그릴 오선보 종류: 피아노는 큰보표 고정, 기타는 칠 수 없는 음을 빨간색으로
@@ -499,16 +497,10 @@ export default function TabEditor() {
     ? { grand: true, split: notation.split, markUnplaced: false }
     : { grand: notation.grand, split: notation.split, markUnplaced: true }), [isPiano, notation]);
   const rollRef = useRef(null); // PianoRoll 조작 손잡이 { getTime, setTime, START_TIME }
-  // 튜토로 들어가면 커서가 있는 마디에서 시작 (첫 음이 건반 조금 위에서 떨어지도록 1초 앞)
+  // 튜토로 들어가면 커서가 있는 마디에서 시작 (첫 음이 건반 조금 위에서 떨어지도록 1초 앞). 위치 맞추기는 handlePlayTutorial 아래
   const TUTORIAL_LEAD_SEC = 1;
   const cursorMeasureRef = useRef(0);
   cursorMeasureRef.current = cursor.mIndex;
-  useEffect(() => {
-    const roll = rollRef.current;
-    if (!isTutorialView || !roll || !timeline) return;
-    const m = cursorMeasureRef.current;
-    roll.setTime(m === 0 ? roll.START_TIME : measureTime(timeline, m) - TUTORIAL_LEAD_SEC);
-  }, [isTutorialView, timeline]);
   useEffect(() => {
     try { localStorage.setItem(VIEW_STORAGE_KEY, view); } catch { /* 저장 불가 환경 */ }
   }, [view]);
@@ -579,6 +571,12 @@ export default function TabEditor() {
   const sourceSync = useMemo(() => (source ? syncOfSource(source) : null), [source]);
   // 원곡을 따라 재생하는 중이면 악보 BPM 대신 원곡 템포 (BPM 칸은 막음)
   const followOriginal = !!activeAudio && originalOn;
+  // 튜토: 악보를 초 단위 타임라인으로. 편집 중엔 계산하지 않음
+  //   원곡 같이 재생이면 원곡의 박 시각으로 (타임라인 시각 = 원곡 시각), 아니면 악보 BPM으로
+  const timeline = useMemo(() => {
+    if (!isTutorialView) return null;
+    return buildScoreTimeline(score, bpm, followOriginal ? makeTimeMap(sourceSync).timeAtTick : null);
+  }, [isTutorialView, score, bpm, followOriginal, sourceSync]);
   const recordingStartTimeRef = useRef(null); // 실제 녹음 시작 시간(카운트인 종료 시점)
   const recordingStartAbsRef = useRef(null); // 녹음을 시작한 절대 위치 (틱)
   const lastRecordPressTimeRef = useRef(null); // 녹음 중 건반을 누른 정확한 퀀타이즈 시점
@@ -1248,7 +1246,7 @@ export default function TabEditor() {
     };
 
     // 원곡: 시작 위치의 원곡 지점부터 같은 시계로 재생 (원곡보다 악보가 먼저 시작하면 그만큼 늦게 틂)
-    const session = { bus, schedTimer: null, rafId: null, original: null };
+    const session = { bus, schedTimer: null, rafId: null, original: null, follow: !!follow };
     if (follow) {
       const from = Math.max(0, startAudioSec);
       if (from < activeAudio.buffer.duration) {
@@ -1290,6 +1288,8 @@ export default function TabEditor() {
 
   // 튜토 재생: 튜토 화면의 지금 위치부터, 화면에 떨어지는 막대 그대로 소리냄
   //    - 정지하면 그 자리에 멈춤 (다시 누르면 이어서). 끝까지 갔으면 처음부터
+  //    - 원곡 같이 재생이면 타임라인 시각이 곧 원곡 시각이라, 원곡을 지금 위치부터 같은 시계로 틂
+  //      (처음 위치처럼 원곡 0초보다 앞이면 그만큼 늦게 틂)
   const handlePlayTutorial = useCallback(async (fromStart = false) => {
     const roll = rollRef.current;
     if (!timeline || !roll) return;
@@ -1298,12 +1298,13 @@ export default function TabEditor() {
     const ctx = await resumeAudioCtx();
     if (token !== playTokenRef.current) return;
 
-    let startPos = fromStart ? roll.START_TIME : roll.getTime();
-    if (startPos >= timeline.duration - 0.05) startPos = roll.START_TIME;
+    const home = timeline.start + roll.START_TIME;
+    let startPos = fromStart ? home : roll.getTime();
+    if (startPos >= timeline.duration - 0.05) startPos = home;
     roll.setTime(startPos);
     setPlaybackState('PLAYING');
 
-    const bus = createBus();
+    const bus = createBus(followOriginal ? originalMix.score / 100 : 1);
     const ctxStart = ctx.currentTime + 0.1;
     const toCtx = (sec) => ctxStart + (sec - startPos);
 
@@ -1322,7 +1323,10 @@ export default function TabEditor() {
       }
     };
 
-    const session = { bus, schedTimer: null, rafId: null };
+    const session = { bus, schedTimer: null, rafId: null, original: null, follow: followOriginal };
+    if (followOriginal && startPos < activeAudio.buffer.duration) {
+      session.original = playOriginal(activeAudio.buffer, ctxStart + Math.max(0, -startPos), Math.max(0, startPos), originalMix.original / 100, bus);
+    }
     const frame = () => {
       if (playbackRef.current !== session) return;
       const heard = startPos + Math.max(0, ctx.currentTime - getOutputLatency() - ctxStart);
@@ -1338,7 +1342,33 @@ export default function TabEditor() {
     schedule();
     session.schedTimer = setInterval(schedule, SCHEDULE_INTERVAL_MS);
     session.rafId = requestAnimationFrame(frame);
-  }, [timeline, handleStop, finishPlayback]);
+  }, [timeline, handleStop, finishPlayback, followOriginal, activeAudio, originalMix]);
+
+  // 튜토 위치: 튜토로 들어가면 커서가 있는 마디에서 시작 (처음 마디면 처음 위치)
+  //   튜토를 보는 중에 시간 기준이 바뀌면(같이 재생 켜고 끄기, 원곡 소리 열기, 맞춤 조정)
+  //   재생은 멈추고 보던 자리는 새 시각으로 옮겨 그대로 둠
+  const shownTimelineRef = useRef(null);
+  useEffect(() => {
+    const roll = rollRef.current;
+    const prev = shownTimelineRef.current;
+    shownTimelineRef.current = isTutorialView ? timeline : null;
+    if (!isTutorialView || !roll || !timeline || prev === timeline) return;
+    if (prev) {
+      if (playbackRef.current) handleStop();
+      roll.setTime(retimeTimeline(prev, timeline, roll.getTime()));
+      return;
+    }
+    const m = cursorMeasureRef.current;
+    roll.setTime(m === 0 ? timeline.start + roll.START_TIME : measureTime(timeline, m) - TUTORIAL_LEAD_SEC);
+  }, [isTutorialView, timeline, handleStop]);
+
+  // 원곡과 같이 재생하는 중에 볼륨을 바꾸면 바로 반영 (악보 화면·튜토 모두)
+  useEffect(() => {
+    const pb = playbackRef.current;
+    if (!pb || !pb.follow) return;
+    setBusScoreVolume(pb.bus, originalMix.score / 100);
+    setOriginalVolume(pb.original, originalMix.original / 100);
+  }, [originalMix]);
 
   useEffect(() => { scoreLenRef.current = score.length; }, [score.length]);
 
@@ -2301,6 +2331,11 @@ export default function TabEditor() {
   }, [handleKeyDown, handleKeyUp]);
 
   const isSelectMode = editorMode === 'SELECT';
+  // "원곡 소리" 줄: 악보 화면은 원곡 패널 안에, 튜토는 튜토 위에 같은 줄
+  const originalRowProps = {
+    audio: activeAudio, sync: sourceSync, note: activeOriginalNote, on: originalOn, onToggle: setOriginalOn,
+    mix: originalMix, onMixChange: changeOriginalMix, onOffsetChange: changeSyncOffset, onOpen: handleOpenOriginal,
+  };
   const isRecording = playbackState === 'RECORDING';
   const cursorBeat = Math.round((cursor.time / beatUnitTicks(cursorTimeSig) + 1) * 100) / 100;
 
@@ -2511,16 +2546,19 @@ export default function TabEditor() {
       {/* 작업 영역: 회색 바탕 위의 악보 종이 */}
       <div className="workspace">
         <div className="main-column">
-        {/* 원곡 정보는 악보 보기에서만 (튜토는 튜토리얼 화면만) */}
+        {/* 원곡 정보는 악보 보기에서만 (튜토는 아래 원곡 소리 줄만) */}
         {source && !isTutorialView && (
           <SourcePanel source={source} onClear={handleClearSource}
             convertTrackIds={convertTrackIds} onToggleTrack={toggleConvertTrack}
             grid={convertGrid} onGridChange={setConvertGrid} onConvert={handleConvertSource}
             guitarOptions={guitarOptions} onGuitarOptionChange={changeGuitarOption}
-            original={{
-              audio: activeAudio, sync: sourceSync, note: activeOriginalNote, on: originalOn, onToggle: setOriginalOn,
-              mix: originalMix, onMixChange: changeOriginalMix, onOffsetChange: changeSyncOffset, onOpen: handleOpenOriginal,
-            }} />
+            original={originalRowProps} />
+        )}
+        {/* 튜토에서는 원곡 패널 대신 "원곡 소리" 줄만 (같이 재생, 볼륨, 맞춤 조정을 연습하면서 바꿀 수 있게) */}
+        {source && isTutorialView && (
+          <section className="tutorial-audio" aria-label="원곡 소리 (튜토)">
+            <OriginalAudioRow {...originalRowProps} />
+          </section>
         )}
         {cacheFull && (
           <p className="cache-warning" role="alert">
@@ -2686,7 +2724,8 @@ export default function TabEditor() {
               <tr><td>높은음 / 큰보표</td><td>오선보 종류. 높은음: 기타 관례대로 실제 소리보다 한 옥타브 높게 (음자리표 아래 8). 큰보표: 피아노 악보처럼 높은음자리표 + 낮은음자리표, 실제 소리 높이</td></tr>
               <tr><td>나눔</td><td>큰보표에서 이 음부터 위는 높은음자리표, 아래는 낮은음자리표</td></tr>
               <tr><td>(숫자)</td><td>TAB에서 앞 음에 붙임줄로 이어진 음 (다시 치지 않음)</td></tr>
-              <tr><td>튜토</td><td>악보를 피아노 튜토리얼로: 떨어지는 막대가 건반에 닿을 때 그 음을 침. 커서가 있던 마디에서 시작하고, 악보로 돌아가면 튜토에서 보던 마디로 커서가 옴. 멈추면 그 자리에서 이어서, 멈춰 있을 때 마우스 휠로 앞뒤 이동. 편집은 다른 보기에서</td></tr>
+              <tr><td>튜토</td><td>악보를 피아노 튜토리얼로: 떨어지는 막대가 건반에 닿을 때 그 음을 침. 커서가 있던 마디에서 시작하고, 악보로 돌아가면 튜토에서 보던 마디로 커서가 옴. 멈추면 그 자리에서 이어서, 멈춰 있을 때 마우스 휠로 앞뒤 이동. 편집은 다른 보기에서.
+                원곡 소리를 열어 "같이 재생"이 켜져 있으면 막대가 원곡의 실제 박에 맞춰 떨어지고 원곡이 같이 나옴 (시계도 원곡 시간). 튜토 위의 원곡 소리 줄에서 켜고 끄기·볼륨·맞춤 조정</td></tr>
             </tbody></table>
 
             <h3>파일</h3>
@@ -2699,7 +2738,7 @@ export default function TabEditor() {
                 "같이 재생"이 켜져 있으면 재생할 때 원곡이 같이 나오고, 악보 소리·진행 바·메트로놈이 원곡의 실제 박을 따라감 (그동안 BPM은 원곡 템포).
                 맞춤 정보가 없으면 MIDI 0초 = 원곡 0초, BPM으로만 맞춤. "맞춤 조정"(+면 원곡이 늦게, ↑↓로 0.01초씩)으로 귀로 맞춤.
                 소리 파일은 브라우저에 저장하지 않아 새로고침하면 다시 열어야 함. 박 번호로 맞추므로, 편집으로 음 위치를 당기거나 밀면 그 뒤부터 원곡과 어긋남.
-                튜토와 녹음에서는 원곡이 나오지 않음</td></tr>
+                튜토에서도 같이 나옴 (튜토 위의 원곡 소리 줄). 녹음할 때는 원곡이 나오지 않음</td></tr>
               <tr><td>MIDI 내보내기</td><td>악보를 MIDI 파일로. 기타는 채널 1~6 = 1~6번 줄(줄 없는 음은 채널 1), 채널 7 = 뮤트. 다른 프로그램에서는 줄마다 트랙으로 보임</td></tr>
               <tr><td>열기 / 저장</td><td>기타 악보와 원곡을 JSON 파일 하나로</td></tr>
             </tbody></table>

@@ -174,6 +174,18 @@ export const playOriginal = (buffer, when, offset, volume, bus) => {
   return { src, gain };
 };
 
+// 재생 중에 볼륨 바꾸기 (원곡 같이 재생의 원곡 / 악보 소리 볼륨, 0~1). 툭 튀지 않게 짧게 옮겨 감
+const VOLUME_GLIDE_SEC = 0.02;
+export const setOriginalVolume = (handle, volume) => {
+  if (!handle) return;
+  handle.gain.gain.setTargetAtTime(volume, getAudioCtx().currentTime, VOLUME_GLIDE_SEC);
+};
+export const setBusScoreVolume = (bus, volume) => {
+  if (!bus) return;
+  const now = getAudioCtx().currentTime;
+  [bus.inst, bus.click].forEach((g) => g.gain.setTargetAtTime(volume, now, VOLUME_GLIDE_SEC));
+};
+
 // 곡(악보)이 끝났을 때 원곡을 짧게 줄이며 멈춤 (원곡이 악보보다 길어도 같이 끝나게)
 export const fadeOutOriginal = (handle, fadeSec = 0.3) => {
   if (!handle) return;

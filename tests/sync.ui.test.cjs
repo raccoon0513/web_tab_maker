@@ -58,6 +58,12 @@ const recordStarts = () => {
     if (this.buffer && Math.abs(this.buffer.duration - 6) < 0.01) window.__starts.push({ kind: 'orig', when, offset });
     return buf.call(this, when, offset, ...rest);
   };
+  // 재생 중 볼륨 바꾸기 (setTargetAtTime으로 옮겨 감)
+  const target = AudioParam.prototype.setTargetAtTime;
+  AudioParam.prototype.setTargetAtTime = function (v, ...rest) {
+    window.__starts.push({ kind: 'vol', v });
+    return target.call(this, v, ...rest);
+  };
 };
 
 const near = (a, b, msg, eps = 0.003) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} != ${b}`);
@@ -103,6 +109,10 @@ const near = (a, b, msg, eps = 0.003) => assert.ok(Math.abs(a - b) <= eps, `${ms
     assert.equal(d.source.sync.offset, 0);
     await page.screenshot({ path: output(`sync_${theme}.png`), clip: { x: 0, y: 0, width: 1440, height: 260 } });
     if (theme === 'dark') {
+      // 어두운 화면의 튜토 위 원곡 소리 줄
+      await page.click('button:text-is("튜토")'); await page.waitForTimeout(200);
+      await page.screenshot({ path: output('sync_tutorial_dark.png'), clip: { x: 0, y: 0, width: 1440, height: 360 } });
+      await page.click('button:text-is("오선보")'); await page.waitForTimeout(200);
       // 어두운 화면의 실패 이유 줄 (열어 둔 소리는 그대로 남음)
       await page.setInputFiles(audioInput, [badAudio]);
       await page.waitForSelector('.source-audio-error');
@@ -217,6 +227,69 @@ const near = (a, b, msg, eps = 0.003) => assert.ok(Math.abs(a - b) <= eps, `${ms
       assert.ok(await page.isChecked(toggle));
       d = await saved(); assert.equal(d.source.sync.beatTimes.length, 40, 'saved sync reused');
       assert.ok(['고른 파일 1개', '파일 읽음', '소리 풂'].every(step => logs.some(l => l.includes(step))), logs.join('\n'));
+
+      // 튜토에서도 원곡과 같이: 막대 시각 = 원곡 시각(맞춤 조정 0.1 반영), 원곡을 같은 시계로
+      const rollTime = async () => parseFloat(await page.getAttribute('.tutorial-view', 'data-time'));
+      const SHIFT = 0.1; // 지금 맞춤 조정
+      await page.click('button:text-is("튜토")'); await page.waitForTimeout(200);
+      assert.equal(await page.locator('.tutorial-audio .source-audio').count(), 1, 'original row above the roll');
+      assert.equal(await page.locator('.source-panel').count(), 0);
+      assert.ok(await page.isChecked(toggle));
+      const rollBox = await page.locator('.tutorial-view').boundingBox();
+      const barBox = await page.locator('.statusbar').boundingBox();
+      assert.ok(rollBox.y + rollBox.height <= barBox.y + 1, `roll fits above statusbar ${rollBox.y + rollBox.height} ${barBox.y}`);
+      await page.screenshot({ path: output('sync_tutorial_light.png'), clip: { x: 0, y: 0, width: 1440, height: 360 } });
+
+      // 처음부터: 처음 위치는 악보 맨 앞(원곡 0.4초)의 1.5초 앞 → 원곡은 1.1초 늦게 0초부터
+      await starts();
+      await page.click('button[title="튜토를 처음부터 재생"]'); await page.waitForTimeout(1500); // 처음 1.1초는 원곡 앞이라 조금 길게
+      // 재생 중 볼륨: 원곡 30, 악보 소리 20이 바로 반영
+      await page.locator('input[aria-label="원곡 볼륨"]').fill('30');
+      await page.locator('input[aria-label="악보 소리 볼륨"]').fill('20');
+      await page.evaluate(() => document.activeElement.blur()); // 슬라이더에 둔 채로는 Space가 재생 키로 가지 않음
+      await page.keyboard.press(' ');
+      s = await starts();
+      orig = s.filter(x => x.kind === 'orig');
+      tones = [...new Set(s.filter(x => x.kind === 'tone').map(x => x.when))].sort((x, y) => x - y);
+      assert.equal(orig.length, 1, 'original starts once in tutorial');
+      near(orig[0].offset, 0, 'original from 0s');
+      near(tones[0] - orig[0].when, AUDIO_START - SHIFT + (a1 / 48) * BEAT_SEC, 'first bar hits on the original beat');
+      near(tones[1] - tones[0], ((a2 - a1) / 48) * BEAT_SEC, 'bar gap follows original beats');
+      const vols = s.filter(x => x.kind === 'vol').map(x => Math.round(x.v * 100));
+      assert.ok(vols.includes(30) && vols.includes(20), `live volume ${vols}`);
+      const mix = await page.evaluate(() => JSON.parse(localStorage.getItem('tabEditorOriginalMix')));
+      assert.deepEqual(mix, { original: 30, score: 20 });
+
+      // 멈춘 자리를 휠로 옮긴 뒤 이어서: 원곡도 그 자리(원곡 초)부터
+      await page.mouse.move(rollBox.x + rollBox.width / 2, rollBox.y + 200);
+      await page.mouse.wheel(0, 480); await page.waitForTimeout(150);
+      const t1 = await rollTime();
+      assert.ok(t1 > 0.5 && t1 < 4, `wheel moved ${t1}`);
+      await starts();
+      await page.click('button[title="튜토를 지금 위치부터 재생 (Space)"]'); await page.waitForTimeout(400);
+      await page.keyboard.press(' ');
+      s = await starts(); orig = s.filter(x => x.kind === 'orig');
+      assert.equal(orig.length, 1);
+      near(orig[0].offset, t1, 'original resumes where the roll is', 0.006);
+
+      // 튜토에서 같이 재생을 끄면: 보던 자리를 악보 BPM 시각으로 옮기고, 원곡 없이 재생
+      const t2 = await rollTime();
+      assert.equal(d.measures[0].timeSig.num, 4);
+      await page.uncheck(toggle); await page.waitForTimeout(150);
+      const m1Orig = 4 * BEAT_SEC; // 원곡에서 첫 마디 길이 (4박)
+      const m1Plain = 4 * 60 / BPM;
+      near(await rollTime(), (t2 - (AUDIO_START - SHIFT)) / m1Orig * m1Plain, 'same place in score time', 0.006);
+      await starts();
+      await page.click('button[title="튜토를 처음부터 재생"]'); await page.waitForTimeout(400);
+      await page.keyboard.press(' ');
+      s = await starts();
+      assert.equal(s.filter(x => x.kind === 'orig').length, 0, 'no original when off');
+      assert.equal(await rollTime() < 0, true);
+      await page.check(toggle);
+      await page.locator('input[aria-label="원곡 볼륨"]').fill('100');
+      await page.locator('input[aria-label="악보 소리 볼륨"]').fill('50');
+      await page.click('button:text-is("오선보")'); await page.waitForTimeout(200);
+      assert.equal(await page.locator('.tutorial-audio').count(), 0);
 
       // 다른 원곡을 가져오면 열어 둔 소리는 쓰지 않음
       await page.setInputFiles('input[accept*=".mid"]', fixture('piano2.mid')); await page.waitForTimeout(300);

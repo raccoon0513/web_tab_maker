@@ -7,10 +7,16 @@
 // 타임라인 구조
 //   { notes: [{ pitch, start, end, velocity }],   // start 순 정렬, 단위 초
 //     duration, maxNoteLength, lowest, highest,
+//     start,                                      // 악보 맨 앞(0 tick)의 시각. 악보 BPM이면 0
 //     measures: [{ number, time }] }              // 마디 시작 시각 (가로 눈금용)
 //   - 붙임줄로 이어진 음은 막대 하나로 합침 (실제로 한 번만 침)
 //   - 화음 중 일부 음만 길게 끄는 경우(sustain)는 그 음만 길게
 //   - 뮤트(X)는 음 높이가 없으므로 뺌
+//
+// 시간 기준은 둘 중 하나
+//   - 악보 BPM (기본)
+//   - 원곡 같이 재생: timeAtTick(악보 위치 tick → 원곡 초, audioSync.js makeTimeMap)을 넘기면
+//     타임라인 시각 = 원곡 시각. 막대가 원곡의 실제 박에 맞춰 떨어지고, 원곡을 같은 시계로 틀 수 있음
 
 import { TPQ, buildMeasureStarts } from './scoreModel.js';
 
@@ -19,8 +25,10 @@ export const PIANO_LOWEST = 21;  // A0
 export const PIANO_HIGHEST = 108; // C8
 const DEFAULT_VELOCITY = 96;
 
-export const buildScoreTimeline = (score, bpm) => {
+export const buildScoreTimeline = (score, bpm, timeAtTick = null) => {
   const secPerTick = 60 / bpm / TPQ;
+  const timeOf = timeAtTick || ((abs) => abs * secPerTick);
+  const lengthOf = timeAtTick ? (abs, ticks) => timeAtTick(abs + ticks) - timeAtTick(abs) : (abs, ticks) => ticks * secPerTick;
   const starts = buildMeasureStarts(score);
 
   // 붙임줄 묶음: 첫 조각 위치와 전체 길이
@@ -44,8 +52,8 @@ export const buildScoreTimeline = (score, bpm) => {
     }
     b.notes.forEach((n) => {
       if (n.mute) return;
-      const start = abs * secPerTick;
-      notes.push({ pitch: n.pitch, start, end: start + (n.sustain || ticks) * secPerTick, velocity: DEFAULT_VELOCITY });
+      const start = timeOf(abs);
+      notes.push({ pitch: n.pitch, start, end: start + lengthOf(abs, n.sustain || ticks), velocity: DEFAULT_VELOCITY });
     });
   }));
   notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
@@ -64,7 +72,8 @@ export const buildScoreTimeline = (score, bpm) => {
   return {
     notes, duration, maxNoteLength,
     lowest: notes.length ? lowest : MIDDLE_C, highest: notes.length ? highest : MIDDLE_C,
-    measures: score.map((_, i) => ({ number: i + 1, time: starts[i] * secPerTick })),
+    start: timeOf(0),
+    measures: score.map((_, i) => ({ number: i + 1, time: timeOf(starts[i]) })),
   };
 };
 
@@ -72,6 +81,21 @@ export const buildScoreTimeline = (score, bpm) => {
 export const measureTime = (timeline, mIndex) => {
   const m = timeline.measures[Math.min(mIndex, timeline.measures.length - 1)];
   return m ? m.time : 0;
+};
+
+// 같은 악보의 시간 기준만 바뀐 타임라인(from → to)에서, from의 시각 t와 같은 자리의 to 시각
+//   (튜토를 보는 중에 원곡 같이 재생을 켜고 끄거나 맞춤 조정을 바꿔도 보던 자리를 그대로 두려고)
+//   마디 안에서는 마디 길이에 대한 비율로, 첫 마디 앞과 마지막 마디 안은 그 마디선에서 떨어진 초 그대로
+export const retimeTimeline = (from, to, t) => {
+  const a = from.measures;
+  const b = to.measures;
+  if (a.length === 0 || a.length !== b.length) return t;
+  if (t < a[0].time) return b[0].time + (t - a[0].time);
+  let i = 0;
+  while (i + 1 < a.length && a[i + 1].time <= t) i += 1;
+  if (i + 1 >= a.length) return b[i].time + (t - a[i].time);
+  const frac = (t - a[i].time) / (a[i + 1].time - a[i].time);
+  return b[i].time + frac * (b[i + 1].time - b[i].time);
 };
 
 // --- 건반 ---
