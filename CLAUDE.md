@@ -181,6 +181,8 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   **의존성 배열에 꼭 추가** (안 하면 옛 값을 씀. 실제로 한 번 겪음).
   `insertChord`는 결과를 `setScore` 밖에서 먼저 계산함 (입력이 막혔는지 알아야 커서를 안 움직임).
 - 음표 버튼 그림은 Bravura 글꼴의 SMuFL 기호(U+E1D2~E1D9, 점 U+E1E7).
+- **글꼴이 늦게 적용됨**: IBM Plex는 Google Fonts에서 `display=swap`으로 받아, 페이지를 연 직후 0.1초쯤 뒤 툴바 글자 폭이 줄고
+  툴바 요소가 옮겨진다(H 노브가 약 48px). 화면 테스트에서 위치를 재기 전에는 `document.fonts.ready`를 기다리고, 끌 때마다 위치를 다시 잰다.
 
 ## 알려진 한계
 

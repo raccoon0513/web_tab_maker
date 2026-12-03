@@ -95,7 +95,8 @@ Guitar Pro와 비교한 남은 차이(사용자와 정리한 것): 주법 기호
 - Playwright `page.mouse.click`은 `modifiers` 옵션이 없다. Shift/Ctrl은 `keyboard.down` / `up`으로 감싼다.
 - 테스트에서 TAB 숫자는 `.vf-tabnote`, 오선 음표는 `.vf-stavenote`로 찾는다. 기본 보기는 "둘 다".
 - 클릭 위치 계산은 커서 막대가 보이는 자리와 맞춰 두었다(`ScoreView`의 `posAt`, 반 칸 보정). 건드릴 때 주의.
+- 글꼴(Google Fonts, swap)이 늦게 적용되면 툴바가 옮겨진다. 화면 테스트는 `document.fonts.ready`를 기다리고 위치를 잰다 (knob 테스트가 이것 때문에 노트북에서 실패했었음).
 
 ## 9. 새 세션의 첫 메시지 예시
 
-> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 34개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.
+> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 36개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.
