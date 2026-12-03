@@ -71,6 +71,12 @@ const loadOriginalMix = () => {
 // "원곡 소리 열기"에서 고를 수 있는 파일: 소리 파일 + 맞춤 정보(.json)
 const ORIGINAL_ACCEPT = 'audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac,.opus,.json';
 const isSyncFile = (file) => /\.json$/i.test(file.name);
+// 원곡 소리 열기 단계를 브라우저 콘솔에 적을 때 붙이는 머리말 (안 열릴 때 어디서 멈췄는지 찾기용)
+const ORIGINAL_LOG = '[원곡 소리]';
+// 소리 풀기(디코딩)가 이보다 오래 걸리면 원곡 소리 줄과 콘솔에 알림
+const SLOW_DECODE_SEC = 10;
+const formatMB = (bytes) => `${(bytes / 1048576).toFixed(1)}MB`;
+const errorName = (err) => (err && err.name) || '알 수 없는 오류';
 
 const VIEW_TUTORIAL = 'tutorial'; // 튜토: 악보를 피아노 튜토리얼로 (편집 없음, 악보에 음이 있을 때만)
 const VIEWS = [
@@ -283,7 +289,8 @@ const GuitarConvertOptions = ({ source, options, onChange }) => {
 
 // 원곡 패널의 "원곡 소리" 줄: 원곡 소리 파일과 맞춤 정보(.json)를 열고, 같이 재생 켜기·볼륨·미세 조정
 //   audio: 열어 둔 소리 { name, duration } (메모리에만 있어 새로고침하면 없음), sync: 이 원곡의 맞춤 정보 (audioSync.js)
-const OriginalAudioRow = ({ audio, sync, on, onToggle, mix, onMixChange, onOffsetChange, onOpen }) => {
+//   note: 읽는 중이거나 못 열었을 때의 알림 { kind: 'busy' | 'error', text, slow } (없으면 null)
+const OriginalAudioRow = ({ audio, sync, note, on, onToggle, mix, onMixChange, onOffsetChange, onOpen }) => {
   // 맞춤 조정 입력칸: 입력하는 동안의 글자("-", "0." 같은 중간 상태 포함). null이면 저장된 값을 보여줌
   const [offsetText, setOffsetText] = useState(null);
   const typeOffset = (text) => {
@@ -309,12 +316,15 @@ const OriginalAudioRow = ({ audio, sync, on, onToggle, mix, onMixChange, onOffse
       <span className="source-options-title">원곡 소리</span>
       <label className="tool-button source-audio-open" title="소리 파일(mp3 등)과 변환 도구가 만든 맞춤 정보(.json)를 함께 고를 수 있음">
         원곡 소리 열기
-        <input type="file" multiple accept={ORIGINAL_ACCEPT} style={{ display: 'none' }} onChange={onOpen} />
+        <input type="file" multiple accept={ORIGINAL_ACCEPT} style={{ display: 'none' }} onChange={onOpen}
+          onClick={() => console.info(`${ORIGINAL_LOG} 파일 고르는 창을 엽니다`)} />
       </label>
       <span className="source-audio-name">
-        {audio
-          ? <><b>{audio.name}</b> {formatDuration(audio.duration)}</>
-          : (sync.audioName ? <span className="source-audio-missing">{sync.audioName}을(를) 다시 열어 주세요</span> : '소리 파일 없음')}
+        {note && note.kind === 'busy'
+          ? <span className="source-audio-busy">원곡 소리 읽는 중… {note.text}{note.slow && ` (${SLOW_DECODE_SEC}초 넘게 걸리는 중)`}</span>
+          : audio
+            ? <><b>{audio.name}</b> {formatDuration(audio.duration)}</>
+            : (sync.audioName ? <span className="source-audio-missing">{sync.audioName}을(를) 다시 열어 주세요</span> : '소리 파일 없음')}
       </span>
       <span className="source-audio-sync" title="맞춤 정보: 악보의 박마다 원곡의 몇 초인지 (노래 → MIDI 변환 도구의 --sync-json)">
         {sync.beatTimes.length > 0 ? `맞춤 정보: 박 ${sync.beatTimes.length}개` : '맞춤 정보 없음 (MIDI 0초 = 원곡 0초, BPM으로 맞춤)'}
@@ -337,11 +347,12 @@ const OriginalAudioRow = ({ audio, sync, on, onToggle, mix, onMixChange, onOffse
           }} />
         초
       </label>
+      {note && note.kind === 'error' && <span className="source-audio-error" role="alert">{note.text}</span>}
     </div>
   );
 };
 
-const SourcePanel = ({ source, onClear, convertTrackIds, onToggleTrack, grid, onGridChange, onConvert, guitarOptions, onGuitarOptionChange, original }) => {
+const SourcePanel =({ source, onClear, convertTrackIds, onToggleTrack, grid, onGridChange, onConvert, guitarOptions, onGuitarOptionChange, original }) => {
   const firstTempo = source.tempos[0].bpm;
   const firstSig = source.timeSignatures[0];
   const tempoChanges = source.tempos.length - 1;
@@ -556,10 +567,15 @@ export default function TabEditor() {
   const [originalAudio, setOriginalAudio] = useState(null);
   const [originalOn, setOriginalOn] = useState(true);
   const [originalMix, setOriginalMix] = useState(loadOriginalMix);
+  // 원곡 소리 줄에 남기는 알림 { kind: 'busy' | 'error', text, slow, forSource }: 읽는 중이거나 못 열었을 때
+  //   (아래 안내 문구는 몇 초 뒤 사라지므로, 실패 이유는 다음에 열 때까지 줄에 남김)
+  const [originalNote, setOriginalNote] = useState(null);
+  const originalOpenSeqRef = useRef(0); // 여러 번 연속으로 열면 마지막 것만 반영
   useEffect(() => {
     try { localStorage.setItem(ORIGINAL_MIX_STORAGE_KEY, JSON.stringify(originalMix)); } catch { /* 저장 불가 환경 */ }
   }, [originalMix]);
   const activeAudio = originalAudio && source && originalAudio.forSource === source.importedAt ? originalAudio : null;
+  const activeOriginalNote = originalNote && source && originalNote.forSource === source.importedAt ? originalNote : null;
   const sourceSync = useMemo(() => (source ? syncOfSource(source) : null), [source]);
   // 원곡을 따라 재생하는 중이면 악보 BPM 대신 원곡 템포 (BPM 칸은 막음)
   const followOriginal = !!activeAudio && originalOn;
@@ -833,33 +849,64 @@ export default function TabEditor() {
   };
 
   // 원곡 소리 열기: 소리 파일과 맞춤 정보(.json)를 한 번에 (둘 중 하나만 열어도 됨)
+  //   읽는 동안은 원곡 소리 줄에 "읽는 중", 못 열면 그 이유를 줄에 남김 (originalNote)
+  //   단계마다 브라우저 콘솔에도 적음: 고른 파일 → 파일 읽음 → 소리 풂 (안 열릴 때 어디서 멈췄는지 보려고)
   const handleOpenOriginal = async (e) => {
     const files = [...e.target.files];
     e.target.value = null; // 같은 파일을 다시 고를 수 있게
     e.target.blur();
+    console.info(`${ORIGINAL_LOG} 고른 파일 ${files.length}개:`, files.map(f => `${f.name} (${f.type || '종류 모름'}, ${f.size}바이트)`));
     if (!source || files.length === 0) return;
     const forSource = source.importedAt;
+    const seq = ++originalOpenSeqRef.current;
+    const stale = () => seq !== originalOpenSeqRef.current; // 그사이 다른 파일을 또 골랐으면 이번 것은 버림
+    const fail = (text, detail) => {
+      console.warn(`${ORIGINAL_LOG} ${text}`, detail ?? '');
+      if (stale()) return;
+      setOriginalNote({ kind: 'error', text, forSource });
+      showStatus(text, true);
+    };
     const syncFile = files.find(isSyncFile);
     const audioFile = files.find(f => !isSyncFile(f));
+    setOriginalNote(audioFile ? { kind: 'busy', text: `${audioFile.name} (${formatMB(audioFile.size)})`, forSource } : null);
 
     let newSync = null;
     if (syncFile) {
-      try { newSync = parseSyncJson(JSON.parse(await syncFile.text())); } catch { newSync = null; }
+      let raw; // 읽은 내용, 또는 JSON이 아니면 그 오류
+      try { raw = JSON.parse(await syncFile.text()); } catch (err) { raw = err; }
+      newSync = raw instanceof Error ? null : parseSyncJson(raw);
       if (!newSync) {
-        showStatus(`맞춤 정보(${syncFile.name})를 읽지 못했습니다. 노래 → MIDI 변환 도구가 만든 .json인지 확인하세요.`, true);
+        fail(`맞춤 정보(${syncFile.name})를 읽지 못했습니다. 노래 → MIDI 변환 도구가 만든 .json인지 확인하세요.`, raw);
         return;
       }
     }
     let audio = null;
     if (audioFile) {
-      try {
-        const buffer = await decodeAudioFile(await audioFile.arrayBuffer());
-        audio = { buffer, name: audioFile.name, duration: buffer.duration, forSource };
-      } catch {
-        showStatus(`소리 파일(${audioFile.name})을 읽지 못했습니다. mp3, wav 같은 소리 파일인지 확인하세요.`, true);
+      // 파일 읽기와 소리 풀기를 나눠 둬서, 실패하면 어느 쪽인지 알 수 있게
+      let bytes;
+      try { bytes = await audioFile.arrayBuffer(); } catch (err) {
+        fail(`소리 파일(${audioFile.name})을 열지 못했습니다 (${errorName(err)}). 파일이 그 자리에 있는지 확인하세요.`, err);
         return;
       }
+      if (stale()) return;
+      console.info(`${ORIGINAL_LOG} 파일 읽음 (${bytes.byteLength}바이트). 소리를 푸는 중`);
+      const slowTimer = setTimeout(() => {
+        console.warn(`${ORIGINAL_LOG} 소리를 푸는 데 ${SLOW_DECODE_SEC}초 넘게 걸리고 있습니다: ${audioFile.name}`);
+        if (!stale()) setOriginalNote(n => (n && n.kind === 'busy' ? { ...n, slow: true } : n));
+      }, SLOW_DECODE_SEC * 1000);
+      try {
+        const buffer = await decodeAudioFile(bytes);
+        audio = { buffer, name: audioFile.name, duration: buffer.duration, forSource };
+      } catch (err) {
+        fail(`소리 파일(${audioFile.name})을 읽지 못했습니다 (${errorName(err)}). mp3, wav 같은 소리 파일인지 확인하세요.`, err);
+        return;
+      } finally {
+        clearTimeout(slowTimer);
+      }
+      console.info(`${ORIGINAL_LOG} 소리 풂: ${formatDuration(audio.duration)}, ${audio.buffer.sampleRate}Hz, ${audio.buffer.numberOfChannels}채널`);
     }
+    if (stale()) return;
+    setOriginalNote(null);
 
     // 읽는 사이에 원곡이 바뀌었으면 맞춤 정보는 넣지 않음 (소리는 forSource로 걸러짐)
     if (newSync) setSource(prev => (prev && prev.importedAt === forSource ? { ...prev, sync: newSync } : prev));
@@ -2471,7 +2518,7 @@ export default function TabEditor() {
             grid={convertGrid} onGridChange={setConvertGrid} onConvert={handleConvertSource}
             guitarOptions={guitarOptions} onGuitarOptionChange={changeGuitarOption}
             original={{
-              audio: activeAudio, sync: sourceSync, on: originalOn, onToggle: setOriginalOn,
+              audio: activeAudio, sync: sourceSync, note: activeOriginalNote, on: originalOn, onToggle: setOriginalOn,
               mix: originalMix, onMixChange: changeOriginalMix, onOffsetChange: changeSyncOffset, onOpen: handleOpenOriginal,
             }} />
         )}

@@ -29,8 +29,9 @@
                                  (.source-stat = 템포·박자·길이 정보, .source-convert = 피아노 / 기타 악보로 변환 버튼)
                                  .source-options 기타 변환 옵션 줄 (.source-options-title "기타 변환", .source-option 선택 상자 하나)
                                  .source-audio 원곡 소리 줄 (.source-audio-open "원곡 소리 열기", .source-audio-name 파일 이름·길이,
-                                 .source-audio-missing 새로고침 뒤 다시 열 파일, .source-audio-sync 맞춤 정보 박 수,
-                                 .source-audio-offset 맞춤 조정 입력칸. 같이 재생·볼륨은 .source-option)
+                                 .source-audio-missing 새로고침 뒤 다시 열 파일, .source-audio-busy 읽는 중,
+                                 .source-audio-sync 맞춤 정보 박 수, .source-audio-offset 맞춤 조정 입력칸,
+                                 .source-audio-error 못 연 이유 (줄 맨 아래 한 줄). 같이 재생·볼륨은 .source-option)
          .cache-warning          저장 공간 부족 경고
          .score-paper            악보 종이
            .score-line             악보 한 줄
@@ -368,6 +369,8 @@ body {
 .source-audio .source-audio-open { height: 22px; font-size: 12px; color: var(--accent); font-weight: 600; }
 .source-audio-name b { color: var(--text); font-weight: 600; }
 .source-audio-missing { color: var(--play); }
+.source-audio-busy { color: var(--accent); }
+.source-audio-error { flex-basis: 100%; color: var(--play); }
 .source-audio-offset { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
 .source-audio input[type='checkbox'] { accent-color: var(--accent); margin: 0; }
 .source-audio .source-option:has(input:disabled) { opacity: 0.45; }

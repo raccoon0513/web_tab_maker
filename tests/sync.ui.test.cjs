@@ -1,5 +1,6 @@
 // 실행: npm test (tests/README.md 참고)
 // 원곡 같이 재생: 원곡 소리 열기(소리 + 맞춤 정보), 재생 시각이 원곡 박을 따라감, 미세 조정, 끄기, 새로고침, 잘못된 파일
+//   (못 연 이유가 원곡 소리 줄에 남는지, 푸는 동안 "읽는 중"이 보이는지, 단계가 콘솔에 적히는지 포함)
 //   소리가 실제로 들리는지는 못 들으므로, 재생할 때 예약되는 소리의 시각(오디오 시계)을 기록해서 확인한다
 const { BASE_URL, fixture, output } = require('./support/env.cjs');
 const { chromium } = require('playwright');
@@ -30,6 +31,19 @@ fs.writeFileSync(syncFile, JSON.stringify({
 }));
 const badSync = output('sync_bad.json');
 fs.writeFileSync(badSync, JSON.stringify({ version: 1, bpm: 60, beat_times: [1, 1, 2] }));
+// 소리 파일이 아닌데 이름만 .mp3
+const badAudio = output('sync_bad.mp3');
+fs.writeFileSync(badAudio, Buffer.from('this is not audio'.repeat(64)));
+
+// 소리 풀기(decodeAudioData)를 잠깐 붙잡아 두기: window.__decodeHold가 Promise면 풀릴 때까지 기다림 ("읽는 중" 표시 확인용)
+const holdDecode = () => {
+  const decode = BaseAudioContext.prototype.decodeAudioData;
+  window.__decodeHold = null;
+  BaseAudioContext.prototype.decodeAudioData = function (...args) {
+    const hold = window.__decodeHold;
+    return hold ? hold.then(() => decode.apply(this, args)) : decode.apply(this, args);
+  };
+};
 
 // 재생할 때 예약되는 소리 기록: 악보 소리(삼각파)와 원곡(길이 6초인 버퍼)
 const recordStarts = () => {
@@ -56,7 +70,10 @@ const near = (a, b, msg, eps = 0.003) => assert.ok(Math.abs(a - b) <= eps, `${ms
     page.on('pageerror', e => errs.push(e.message));
     page.on('console', m => m.type() === 'error' && errs.push(m.text()));
     page.on('dialog', d => d.accept());
+    const logs = []; // 원곡 소리 열기 단계 기록 (콘솔)
+    page.on('console', m => m.text().startsWith('[원곡 소리]') && logs.push(`${m.type()} ${m.text()}`));
     await page.addInitScript(recordStarts);
+    await page.addInitScript(holdDecode);
     await page.goto(BASE_URL);
     await page.evaluate(t => { localStorage.clear(); localStorage.setItem('tabEditorTheme', t); }, theme); await page.reload(); await page.waitForTimeout(200);
     const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('tabEditorScore')));
@@ -85,6 +102,13 @@ const near = (a, b, msg, eps = 0.003) => assert.ok(Math.abs(a - b) <= eps, `${ms
     assert.equal(d.source.sync.audioName, 'sync_test.wav');
     assert.equal(d.source.sync.offset, 0);
     await page.screenshot({ path: output(`sync_${theme}.png`), clip: { x: 0, y: 0, width: 1440, height: 260 } });
+    if (theme === 'dark') {
+      // 어두운 화면의 실패 이유 줄 (열어 둔 소리는 그대로 남음)
+      await page.setInputFiles(audioInput, [badAudio]);
+      await page.waitForSelector('.source-audio-error');
+      assert.ok(/sync_test\.wav/.test(await page.textContent('.source-audio-name')), 'previous audio kept');
+      await page.screenshot({ path: output('sync_error_dark.png'), clip: { x: 0, y: 0, width: 1440, height: 300 } });
+    }
 
     if (theme === 'light') {
       // 악보의 첫 두 음 시작 (tick)
@@ -156,16 +180,43 @@ const near = (a, b, msg, eps = 0.003) => assert.ok(Math.abs(a - b) <= eps, `${ms
       assert.ok(await page.isDisabled(toggle));
       d = await saved(); assert.equal(d.source.sync.offset, 0.1, 'offset kept');
 
-      // 잘못된 맞춤 정보는 알리고 아무것도 바꾸지 않음
+      // 잘못된 맞춤 정보는 알리고 아무것도 바꾸지 않음. 이유는 원곡 소리 줄에 남고 콘솔에도 적힘
+      logs.length = 0;
       await page.setInputFiles(audioInput, [wav, badSync]); await page.waitForTimeout(300);
       assert.ok(/맞춤 정보\(sync_bad\.json\)를 읽지 못했습니다/.test(await status()), await status());
+      assert.ok(/맞춤 정보\(sync_bad\.json\)를 읽지 못했습니다/.test(await page.textContent('.source-audio-error')));
       assert.ok(await page.isDisabled(toggle), 'audio not opened either');
+      assert.ok(logs.some(l => /^info .*고른 파일 2개/.test(l)), logs.join('\n'));
+      assert.ok(logs.some(l => /^warning .*sync_bad\.json/.test(l)), logs.join('\n'));
 
-      // 소리만 다시 열기 (맞춤 정보는 저장된 것을 씀)
+      // 소리 파일이 아니면: 줄에 이유(오류 이름)가 남고, 아래 안내 문구가 사라져도 그대로
+      logs.length = 0;
+      await page.setInputFiles(audioInput, [badAudio]);
+      await page.waitForSelector('.source-audio-error:has-text("sync_bad.mp3")');
+      assert.ok(/소리 파일\(sync_bad\.mp3\)을 읽지 못했습니다 \(\w+\)/.test(await page.textContent('.source-audio-error')),
+        await page.textContent('.source-audio-error'));
+      assert.ok(await page.isDisabled(toggle));
+      assert.ok(logs.some(l => /^info .*파일 읽음/.test(l)) && logs.some(l => /^warning .*sync_bad\.mp3/.test(l)), logs.join('\n'));
+      await page.evaluate(() => new Promise(r => setTimeout(r, 4300))); // 안내 문구가 사라지는 시간(4초)보다 길게
+      assert.equal(await status(), '');
+      assert.equal(await page.locator('.source-audio-error').count(), 1, 'reason stays on the row');
+      await page.screenshot({ path: output('sync_error_light.png'), clip: { x: 0, y: 0, width: 1440, height: 300 } });
+
+      // 소리만 다시 열기 (맞춤 정보는 저장된 것을 씀). 푸는 동안은 "읽는 중", 앞의 실패 이유는 지워짐
+      logs.length = 0;
+      await page.evaluate(() => { window.__decodeHold = new Promise(r => { window.__releaseDecode = r; }); });
       await page.setInputFiles(audioInput, [wav]);
+      await page.waitForSelector('.source-audio-busy');
+      assert.ok(/원곡 소리 읽는 중… sync_test\.wav \(0\.\dMB\)/.test(await page.textContent('.source-audio-busy')),
+        await page.textContent('.source-audio-busy'));
+      assert.equal(await page.locator('.source-audio-error').count(), 0, 'old reason cleared');
+      assert.ok(await page.isDisabled(toggle), 'not usable while decoding');
+      await page.evaluate(() => { window.__decodeHold = null; window.__releaseDecode(); });
       await page.waitForFunction(() => /원곡 소리를 열었습니다/.test(document.querySelector('.status-message')?.textContent || ''));
+      assert.equal(await page.locator('.source-audio-busy').count(), 0);
       assert.ok(await page.isChecked(toggle));
       d = await saved(); assert.equal(d.source.sync.beatTimes.length, 40, 'saved sync reused');
+      assert.ok(['고른 파일 1개', '파일 읽음', '소리 풂'].every(step => logs.some(l => l.includes(step))), logs.join('\n'));
 
       // 다른 원곡을 가져오면 열어 둔 소리는 쓰지 않음
       await page.setInputFiles('input[accept*=".mid"]', fixture('piano2.mid')); await page.waitForTimeout(300);
