@@ -3,8 +3,10 @@
 // 출력 경로:
 //   기타음(voice)           → [재생 버스] → 3밴드 EQ → 마스터 볼륨 → 컴프레서 → 스피커
 //   삼각파 · 뮤트 · 메트로놈 → [재생 버스] ─────────────→ 마스터 볼륨 → ...   (EQ를 거치지 않음)
+//   원곡 소리(사용자가 연 mp3 등) → 원곡 볼륨 ──────────────────────────→ 스피커 (이미 완성된 음악이라 EQ·컴프레서 없음)
 //   - 마스터 볼륨 + 컴프레서: 화음이 겹쳐도 출력이 1을 넘어 찌그러지지(클리핑) 않게 함
-//   - 재생 버스: 한 번의 재생에서 예약한 소리 묶음. 정지할 때 버스만 끄면 예약이 전부 취소됨
+//   - 재생 버스: 한 번의 재생에서 예약한 소리 묶음. 정지할 때 버스만 끄면 예약이 전부 취소됨 (원곡 소리 포함)
+//     악보 소리(inst, click)와 메트로놈(metro)은 볼륨을 따로 둠 (원곡 같이 재생에서 악보 소리만 줄일 수 있게)
 
 const METRONOME_GAIN = 0.5;
 const MASTER_GAIN = 0.8;
@@ -106,14 +108,19 @@ export const setToneMode = (mode) => { toneMode = mode === TONE_PLUCK ? TONE_PLU
 
 // --- 재생 버스 ---
 
-// inst: 기타음용 (EQ 거침), click: 삼각파 · 뮤트 · 메트로놈용 (EQ 안 거침)
-export const createBus = () => {
+// inst: 기타음용 (EQ 거침), click: 삼각파 · 뮤트용 (EQ 안 거침), metro: 메트로놈용
+// scoreVolume(0~1): 악보 소리(inst, click)의 볼륨. 메트로놈은 그대로
+export const createBus = (scoreVolume = 1) => {
   const ctx = getAudioCtx();
   const inst = ctx.createGain();
+  inst.gain.value = scoreVolume;
   inst.connect(getEqInput());
   const click = ctx.createGain();
+  click.gain.value = scoreVolume;
   click.connect(getMasterInput());
-  return { inst, click, sources: [] };
+  const metro = ctx.createGain();
+  metro.connect(getMasterInput());
+  return { inst, click, metro, sources: [] };
 };
 
 export const stopBus = (bus) => {
@@ -124,21 +131,58 @@ export const stopBus = (bus) => {
   bus.sources = [];
   bus.inst.disconnect();
   bus.click.disconnect();
+  bus.metro.disconnect();
 };
 
-// 버스가 주어지면 버스로, 아니면 바로 출력. bypassEq면 EQ를 거치지 않음
-const connectOut = (node, src, bus, bypassEq = false) => {
+// 끝난 소리는 버스 목록에서 정리
+const trackSource = (bus, src, onEnd) => {
+  bus.sources.push(src);
+  src.onended = () => {
+    const i = bus.sources.indexOf(src);
+    if (i !== -1) bus.sources.splice(i, 1);
+    if (onEnd) onEnd();
+  };
+};
+
+// 버스가 주어지면 버스로, 아니면 바로 출력. bypassEq면 EQ를 거치지 않음, metronome이면 메트로놈 볼륨으로
+const connectOut = (node, src, bus, bypassEq = false, metronome = false) => {
   if (bus) {
-    node.connect(bypassEq ? bus.click : bus.inst);
-    bus.sources.push(src);
-    // 끝난 소리는 목록에서 정리
-    src.onended = () => {
-      const i = bus.sources.indexOf(src);
-      if (i !== -1) bus.sources.splice(i, 1);
-    };
+    node.connect(metronome ? bus.metro : (bypassEq ? bus.click : bus.inst));
+    trackSource(bus, src);
   } else {
     node.connect(bypassEq ? getMasterInput() : getEqInput());
   }
+};
+
+// --- 원곡 소리 ---
+
+// 소리 파일(mp3, wav 등)의 내용 → AudioBuffer. 읽을 수 없는 형식이면 예외
+export const decodeAudioFile = (arrayBuffer) => getAudioCtx().decodeAudioData(arrayBuffer);
+
+// 원곡을 when(오디오 시계)에 offset초 지점부터 재생. 버스에 넣어 정지하면 같이 끊김
+// 반환값은 fadeOutOriginal로 줄일 수 있는 핸들
+export const playOriginal = (buffer, when, offset, volume, bus) => {
+  const ctx = getAudioCtx();
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  const gain = ctx.createGain();
+  gain.gain.value = volume;
+  src.connect(gain);
+  gain.connect(ctx.destination);
+  trackSource(bus, src, () => gain.disconnect());
+  src.start(when, offset);
+  return { src, gain };
+};
+
+// 곡(악보)이 끝났을 때 원곡을 짧게 줄이며 멈춤 (원곡이 악보보다 길어도 같이 끝나게)
+export const fadeOutOriginal = (handle, fadeSec = 0.3) => {
+  if (!handle) return;
+  const now = getAudioCtx().currentTime;
+  const g = handle.gain.gain;
+  g.cancelScheduledValues(now);
+  g.setValueAtTime(g.value, now);
+  g.linearRampToValueAtTime(0, now + fadeSec);
+  try { handle.src.stop(now + fadeSec + 0.02); } catch { /* 이미 끝난 소리 */ }
 };
 
 // --- Karplus-Strong 줄 소리 (클래식/나일론 기타 쪽으로 조정) ---
@@ -340,7 +384,7 @@ export const playMetronomeClick = (time, isAccent, bus = null) => {
   gain.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
 
   osc.connect(gain);
-  connectOut(gain, osc, bus, true);
+  connectOut(gain, osc, bus, true, true);
   osc.start(time);
   osc.stop(time + 0.06);
 };

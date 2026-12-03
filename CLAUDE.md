@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 37개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 39개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -54,7 +54,8 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/midiImport.js` | MIDI 파일 → 원곡 데이터 (`@tonejs/midi`), 줄마다 채널인 기타 MIDI 알아보기 |
 | `src/lib/midiToScore.js` | 원곡 → 피아노/기타 악보 (퀀타이즈, 마디 나누기, 붙임줄, 줄·뮤트 넘기기) |
 | `src/lib/midiExport.js` | 악보 → MIDI 파일 (기타는 줄마다 채널). `scoreToNoteEvents`, `MUTE_CHANNEL`은 scoreNotes.js에서 가져와 다시 내보냄 |
-| `src/lib/audio.js` | 소리 (Web Audio API 직접 사용): 삼각파, 기타음(Karplus-Strong), EQ, 메트로놈 |
+| `src/lib/audio.js` | 소리 (Web Audio API 직접 사용): 삼각파, 기타음(Karplus-Strong), EQ, 메트로놈, 원곡 소리 재생(`playOriginal`) |
+| `src/lib/audioSync.js` | 원곡 같이 재생 계산: 맞춤 정보(.json) 읽기 `parseSyncJson`, 악보 tick ↔ 원곡 초 `makeTimeMap` |
 | `src/components/Icons.jsx` | 툴바 아이콘 |
 | `tests/` | 테스트와 실행 스크립트. 자세한 것은 `tests/README.md` |
 
@@ -77,9 +78,13 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   (줄만 바꾸는 Ctrl+↑↓는 높이가 같으면 그대로). 복사·붙여넣기, 저장, MIDI 내보내기에는 영향 없음 (MIDI에는 안 들어감).
 - `instrument`가 없으면 기타. `source`는 MIDI 원곡(악보와 따로 보관하는 참고용).
   줄 정보 트랙(`hasStrings`)이면 원곡 음에도 `string`, `mute`가 있음.
+- `source.sync`(있을 때만): 원곡 같이 재생의 맞춤 정보 `{ audioName, bpm, beatTimes: [초], offset }` (audioSync.js).
+  `beatTimes[k]` = 악보(= MIDI) k번째 4분음표 박이 원곡 몇 초인지, 비어 있으면 MIDI 0초 = 원곡 0초로 `bpm`만. `offset`은 미세 조정(초, +면 원곡이 늦게).
+  원곡 소리 파일 자체는 저장하지 않음 (메모리에만).
 - 옛 형식(v1, v2)은 불러올 때 자동 변환. 읽을 수 없는 저장 데이터는 `tabEditorScore.unreadable`로 백업.
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
-  `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션).
+  `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션),
+  `tabEditorOriginalMix`(원곡 같이 재생의 원곡·악보 소리 볼륨).
 
 ## 지금까지 정한 것 (기능별)
 
@@ -171,6 +176,20 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   (그래서 1번 줄 음역에 있던 빨간 음은 다시 가져오면 1번 줄에 놓임). @tonejs/midi가 여러 채널 트랙은 채널별로 나눠 읽어 줌.
 - Guitar Pro도 MIDI 내보내기에서 줄마다 채널 옵션이 있고, MIDI 기타는 보통 채널 1 = 1번 줄(높은 E)로 맞춤 (같은 관례).
 
+**원곡 같이 재생** (2026-12-03, 1단계. 사용자가 고른 추천안)
+- 원곡 패널 셋째 줄 "원곡 소리"(`.source-audio`, `OriginalAudioRow`): **원곡 소리 열기**로 소리 파일(mp3 등)과 맞춤 정보(.json)를 한 번에 고름
+  (하나씩도 됨). 맞춤 정보는 노래 → MIDI 변환 도구(`web_tab_server`의 `tab-extract --sync-json`, tab_song_box의 `midi/`에 MIDI와 같이 있음)가 만듦.
+- **원곡이 시계**: "같이 재생"이 켜져 있으면(소리를 열면 켜짐) 재생할 때 `handlePlay`가 악보 위치(tick)를 `makeTimeMap`으로 원곡 시각으로 바꿔
+  악보 소리·진행 바·메트로놈을 원곡의 실제 박에 맞춤. 악보 BPM은 쓰지 않고 BPM 칸은 막힘(안내 title). 시작 위치(처음/마디/커서)의 원곡 지점부터 같은 오디오 시계로 틂
+  (원곡보다 악보가 먼저 시작하면 그만큼 늦게 틂). 악보가 끝나면 원곡도 짧게 줄이며 끝냄.
+  MIDI → 악보 변환이 시작을 자르지 않아서 악보 tick / 48 = MIDI 박 번호 = 맞춤 정보의 박 번호.
+- 맞춤 정보가 없으면 MIDI 0초 = 원곡 0초, MIDI 첫 템포로만 맞춤 (알림으로 안내).
+- 조절: 원곡 볼륨, 악보 소리 볼륨(0이면 원곡만, 메트로놈은 따로라 그대로), **맞춤 조정**(초, +면 원곡이 늦게, ↑↓로 0.01초씩, ±5초).
+  볼륨은 브라우저에 기억(`tabEditorOriginalMix`), 맞춤 조정은 원곡의 `source.sync.offset`(악보와 같이 저장).
+- 소리 파일은 저장하지 않음(브라우저 저장소 약 5MB): 새로고침하면 "파일 이름을 다시 열어 주세요". 맞춤 정보는 남음.
+  다른 원곡을 가져오면(`importedAt`이 바뀜) 열어 둔 소리는 쓰지 않음. 소리 파일 이름이 맞춤 정보의 `audioName`과 다르면 알림.
+- 튜토와 녹음에서는 원곡이 나오지 않음 (지금처럼 악보 BPM).
+
 ## 기술 메모 (함정)
 
 - **VexFlow**: `vexflow/bravura`에서 가져옴 (Bravura 글꼴 내장). `loadFonts`는 CDN에 접속하므로 쓰지 않음.
@@ -202,6 +221,8 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   울리는 줄은 바로 앞 비트만 봐서, 더 앞에서 길게 울리는 음은 끊길 수 있음.
 - 편곡 1단계의 음역 맞추기는 음 하나씩 옮겨서, E2를 지나 내려가는 베이스(F2 E2 D2 C2)는 중간에서 한 옥타브 뜀 (D3 C3).
 - 소리는 삼각파와 기타음뿐.
+- 원곡 같이 재생은 박 번호로 맞추므로, 편집으로 음 위치를 당기거나 밀면(Delete, 박자표 변경 등) 그 뒤부터 원곡과 어긋남.
+  튜토·녹음에서는 원곡 없음, 재생 속도(연습용 느리게) 없음, 원곡 소리 파일은 새로고침하면 다시 열어야 함.
 
 ## 다음 할 일 (사용자와 정한 순서 후보)
 
@@ -232,3 +253,6 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 5. **노래 → MIDI 변환 서버 연결**: 변환 로직은 비공개 저장소 `raccoon0513/web_tab_server`(폴더 `../web_tab_server`)로 분리함.
    시연 때만 학교 GPU PC에서 켜는 서버. 사이트에 노래 올리기 → 진행 표시 → 결과를 원곡 패널로, 트랙별 분리 소리 미리듣기 예정.
    지금은 그 도구가 만든 `.mid`를 "MIDI 가져오기"로 연다. 자세한 것은 그 저장소의 CLAUDE.md.
+   - ~~원곡 같이 재생 1단계~~ (끝남, 2026-12-03. 위 "원곡 같이 재생", 테스트 `audioSync.test.mjs`, `sync.ui.test.cjs`).
+     실제 곡(tab_song_box의 음원 + MIDI + .json)으로 귀로 확인은 아직 안 함.
+     다음 후보: 튜토에서도 원곡, 소리 파일을 브라우저에 저장(IndexedDB), 연습용 재생 속도(원곡은 음높이 유지), 박 번호 대신 편집을 따라가는 맞춤.
