@@ -237,6 +237,33 @@ export const chordStaffKeys = (chord) => {
   return keys;
 };
 
+// 코드 안의 음(pc)을 그 코드에 맞는 이름으로: Eb 코드의 3음 = G, C#m의 3음 = E, Ab의 3음 = C.
+// 구성음이 아니거나 겹올림·겹내림이 되면 기본 이름(defaultNoteName)
+export const chordToneName = (chord, pc) => {
+  const q = qualityOf(chord.quality);
+  const p = ((pc % 12) + 12) % 12;
+  if (!q || chord.quality === NC || !isNoteName(chord.root)) return defaultNoteName(p);
+  const rootPc = pitchClassOf(chord.root);
+  const k = q.intervals.findIndex((iv) => (rootPc + iv) % 12 === p);
+  if (k < 0) return defaultNoteName(p);
+  const li = (LETTERS.indexOf(chord.root[0]) + q.degrees[k] - 1) % 7;
+  const diff = ((p - LETTER_PC[LETTERS[li]] + 18) % 12) - 6;
+  if (diff === 0) return LETTERS[li];
+  if (diff === 1) return `${LETTERS[li]}#`;
+  if (diff === -1) return `${LETTERS[li]}b`;
+  return defaultNoteName(p);
+};
+
+// 맨 아래 음(pc)에 맞춰 슬래시 베이스를 고친 코드 (전위할 때). 근음이면 슬래시 없음, 원래 베이스면 그대로
+export const withBassPc = (chord, pc) => {
+  if (chord.quality === NC || !isNoteName(chord.root)) return chord;
+  const p = ((pc % 12) + 12) % 12;
+  const { bass, ...rest } = chord;
+  if (p === pitchClassOf(chord.root)) return rest;
+  if (bass && pitchClassOf(bass) === p) return chord;
+  return { ...rest, bass: chordToneName(chord, p) };
+};
+
 // --- 코드 퀀타이즈 (넣는 자리의 단위) ---
 // 마디 / 반 마디 / 박 / 반 박. 박 = 박자표 분모 음표 (4/4는 4분, 6/8은 8분).
 // 반 마디는 분자가 짝수일 때만 (6/8 = 점4분 둘). 3/4처럼 홀수면 박으로

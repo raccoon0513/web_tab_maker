@@ -40,7 +40,7 @@ import { PIANO_LOWEST, PIANO_HIGHEST } from './lib/tutorial';
 import {
   chordsOf, chordName, chordAt, setChordAt, flattenChords, layoutChords, transposeChord, ROOT_CHOICES, NC,
   CHORD_QUANTIZE, DEFAULT_CHORD_QUANTIZE, chordUnitTicks, effectiveQuantize, halfMeasureAllowed,
-  followDelete, followDuplicate, copyChords, pasteChords,
+  followDelete, followDuplicate, copyChords, pasteChords, chordPitches, pitchClassOf, withBassPc,
 } from './lib/chords';
 import ChordPanel, { CHORD_PANEL_WIDTH } from './components/ChordPanel';
 
@@ -686,6 +686,7 @@ export default function TabEditor() {
         const anchor = rangeAnchor || snapChordPos(cursor);
         if (!rangeAnchor) setRangeAnchor({ ...anchor, len: chordUnitAt(anchor.mIndex) });
         setSelectedChord(null);
+        setSelectedNotes([]);
         extendRangeTo(anchor, p, chordUnitAt(p.mIndex));
         return;
       }
@@ -722,6 +723,7 @@ export default function TabEditor() {
       const a = snapChordPos(anchor);
       const h = snapChordPos(head);
       setSelectedChord(null);
+      setSelectedNotes([]);
       setRangeAnchor({ ...a, len: chordUnitAt(a.mIndex) });
       extendRangeTo(a, h, chordUnitAt(h.mIndex));
       return;
@@ -741,10 +743,31 @@ export default function TabEditor() {
   const chordToPlace = (c) => (c.quality === NC ? { quality: NC } : { root: c.root, quality: c.quality, ...(c.bass ? { bass: c.bass } : {}) });
   // 악보의 기호 → 창의 코드 (N.C.면 창의 근음은 그대로)
   const chordToPanel = (c) => ({ root: c.root || chordSel.root, quality: c.quality, ...(c.bass ? { bass: c.bass } : {}) });
+  // 구성음 높이 (기본형): 근음 = 지금 입력 옥타브의 C~B (아랫줄 Z 기준), 슬래시 베이스는 그 아래.
+  // 악기 음역 밖이면 옥타브째 옮김
+  const chordNotePitches = (chord) => {
+    let pitches = chordPitches(chord, pitchOfKey('z') + pitchClassOf(chord.root));
+    const low = isPiano ? PIANO_LOWEST : LOWEST_PITCH;
+    const high = isPiano ? PIANO_HIGHEST : TUNING[1] + MAX_FRET;
+    while (pitches.length && Math.min(...pitches) < low) pitches = pitches.map(x => x + 12);
+    while (pitches.length && Math.max(...pitches) > high && Math.min(...pitches) - 12 >= low) pitches = pitches.map(x => x - 12);
+    return pitches;
+  };
   // pos 칸에 코드 넣기 (같은 칸의 기호는 바뀜). advance면 커서를 한 칸 뒤로, 아니면 그 칸으로
+  //   "코드 표기만"이 꺼져 있으면 구성음도 넣음 (CHORD_MODE_PLAN.md 7·8장): 길이 = 퀀타이즈 한 칸,
+  //   같은 순간의 음과는 붙여넣기처럼 합침(피아노는 같은 높이 하나, 기타는 빈 줄 중 가장 낮은 프렛).
+  //   넣은 음은 선택해 둠 (↑↓ 반음, Shift+↑↓ 옥타브, Ctrl+↑↓ 줄, -/= 길이, Delete, Alt+↑↓ 전위)
   const placeChordAt = (pos, chord = chordSel, { advance = false } = {}) => {
     const p = snapChordPos(pos);
     let next = setChordAt(score, p.mIndex, p.time, chordToPlace(chord));
+    let entered = null;
+    if (!chordSymbolOnly && chord.quality !== NC) {
+      const unit = chordUnitAt(p.mIndex);
+      const abs = toAbs(next, p.mIndex, p.time);
+      const pitches = chordNotePitches(chord);
+      next = pasteAt(next, abs, { length: unit, items: [{ offset: 0, beat: { time: 0, duration: unit, notes: pitches.map(pitch => ({ pitch })) } }] }, { isPiano });
+      entered = pitches;
+    }
     let nextCursor = p;
     if (advance) {
       nextCursor = fromAbs(next, toAbs(next, p.mIndex, p.time) + chordUnitAt(p.mIndex));
@@ -754,6 +777,64 @@ export default function TabEditor() {
     setCursor(nextCursor);
     setRangeAnchor(null);
     setSelectedChord(null);
+    if (entered) {
+      setSelectedNotes(collectAllNotes(next).filter(n => n.mIndex === p.mIndex && n.time === p.time && entered.includes(n.pitch)));
+      const now = getAudioCtx().currentTime;
+      entered.forEach(x => playTone(x, now, 0.6));
+    } else {
+      setSelectedNotes([]);
+    }
+  };
+  // Alt+↑↓ 전위: 고른 음(한 자리)의 맨 아래 음을 한 옥타브 위로(↑), 맨 위 음을 한 옥타브 아래로(↓).
+  //   그 자리의 코드 기호는 맨 아래 음에 맞춰 슬래시 표기로 (C → C/E → C/G → C). 피아노·기타 같음
+  const invertSelectedChord = (up) => {
+    const sels = selectedNotes.filter(x => !x.mute && x.pitch != null);
+    const { mIndex, time } = sels[0] || {};
+    if (sels.length < 2 || !sels.every(x => x.mIndex === mIndex && x.time === time)) {
+      showStatus(selectedNotes.length === 0
+        ? "전위할 음이 없습니다. '코드 표기만'을 끄고 코드를 넣으면 넣은 음이 골라집니다."
+        : "전위는 한 자리에 있는 음을 두 개 이상 골랐을 때 됩니다.", true);
+      return;
+    }
+    const beat = score[mIndex].beats.find(b => b.time === time);
+    const sorted = [...sels].sort((a, b) => a.pitch - b.pitch);
+    const target = up ? sorted[0] : sorted[sorted.length - 1];
+    const orig = beat && findNoteById(beat, target.id);
+    if (!orig) return;
+    const taken = new Set(beat.notes.filter(n => !n.mute && noteId(n) !== target.id).map(n => n.pitch));
+    let pitch = target.pitch;
+    do { pitch += up ? 12 : -12; } while (taken.has(pitch));
+    const low = isPiano ? PIANO_LOWEST : LOWEST_PITCH;
+    const high = isPiano ? PIANO_HIGHEST : TUNING[1] + MAX_FRET;
+    if (pitch < low || pitch > high) {
+      showStatus(isPiano ? "피아노 건반(A0~C8) 범위를 벗어납니다." : "기타로 칠 수 있는 높이를 벗어납니다.", true);
+      return;
+    }
+    const moved = { ...orig, pitch };
+    delete moved.from;
+    if (!isPiano) {
+      const used = new Set(beat.notes.filter(n => noteId(n) !== target.id).map(n => n.string).filter(st => st != null));
+      const st = lowestFretString(pitch, k => !used.has(k));
+      if (!st) { showStatus("옮긴 음을 놓을 빈 줄이 없습니다.", true); return; }
+      moved.string = st;
+    }
+    let next = cloneScore(score);
+    const nb = next[mIndex].beats.find(b => b.time === time);
+    nb.notes = [...nb.notes.filter(n => noteId(n) !== target.id), moved];
+    const newPitches = sels.map(x => (x.id === target.id ? pitch : x.pitch));
+    const symbol = chordAt(next, mIndex, time);
+    let named = '';
+    if (symbol && symbol.quality !== NC) {
+      const renamed = withBassPc(symbol, Math.min(...newPitches) % 12);
+      next = setChordAt(next, mIndex, time, renamed);
+      named = ` 코드 기호: ${chordName(renamed)}`;
+    }
+    setScore(next);
+    setSelectedNotes(selectedNotes.map(x => (x.mIndex === mIndex && x.time === time && x.id === target.id
+      ? { ...x, id: noteId(moved), pitch, string: moved.string } : x)));
+    const now = getAudioCtx().currentTime;
+    newPitches.forEach(x => playTone(x, now, 0.6));
+    showStatus(`${up ? '위로' : '아래로'} 전위했습니다.${named}`);
   };
   // 고른 기호를 다른 코드로
   const replaceSelectedChord = (chord) => {
@@ -785,6 +866,7 @@ export default function TabEditor() {
     const c = chordAt(score, hit.mIndex, hit.time);
     if (!c) return;
     setSelectedChord({ mIndex: hit.mIndex, time: hit.time });
+    setSelectedNotes([]);
     setChordSel(chordToPanel(c));
     setCursor({ mIndex: hit.mIndex, time: hit.time });
     setRangeAnchor(null);
@@ -806,8 +888,21 @@ export default function TabEditor() {
   // 코드 모드 키
   //   Z~/ Q~P 근음 고르기, Enter 커서 칸에 넣고 전진, ←→ 한 칸, Shift+←→ 구간,
   //   고른 기호: Delete/Backspace 지우기, ↑↓ 반음. 고른 기호가 없으면 Delete/Backspace = 구간(없으면 커서 칸)의 기호 지우기
+  //   넣은 구성음이 골라져 있으면 선택 모드와 같은 키(↑↓, Shift+↑↓, Ctrl+↑↓, -/=, Delete·Backspace)와 Alt+↑↓ 전위
   const handleChordModeInput = (e) => {
     const key = e.key.toLowerCase();
+    const upDown = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+    if (e.altKey && !e.ctrlKey && !e.metaKey && upDown) {
+      e.preventDefault();
+      invertSelectedChord(e.key === 'ArrowUp');
+      return;
+    }
+    if (selectedNotes.length > 0 && !selectedChord && !e.altKey && !e.metaKey
+      && (upDown || e.key === 'Delete' || e.key === 'Backspace' || (!e.ctrlKey && (e.key === '-' || e.key === '=')))) {
+      e.preventDefault();
+      handleSelectModeInput(e);
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (PIANO_MAP[key] !== undefined) {
       if (!e.repeat) pickChordRoot(ROOT_CHOICES[PIANO_MAP[key] % 12]);
@@ -818,7 +913,7 @@ export default function TabEditor() {
       placeChordAt(cursor, chordSel, { advance: true });
       return;
     }
-    if (e.key === 'Escape') { setSelectedChord(null); setRangeAnchor(null); return; }
+    if (e.key === 'Escape') { setSelectedChord(null); setSelectedNotes([]); setRangeAnchor(null); return; }
     if (selectedChord && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       const c = chordAt(score, selectedChord.mIndex, selectedChord.time);
       if (!c || c.quality === NC) return;
@@ -846,6 +941,7 @@ export default function TabEditor() {
       const right = e.key === 'ArrowRight';
       const p = snapChordPos(cursor);
       setSelectedChord(null);
+      setSelectedNotes([]);
       if (e.shiftKey) {
         // 구간: 시작 칸은 고정, 경계선을 한 칸씩 (입력 모드와 같은 규칙, 한 칸 = 그 자리 마디의 코드 퀀타이즈)
         const unitAtAbs = (abs) => chordUnitAt(fromAbs(score, Math.max(0, abs)).mIndex);
@@ -3048,7 +3144,9 @@ export default function TabEditor() {
               <tr><td>기호 클릭</td><td>그 기호 고르기: <kbd>Del</kbd> 지우기, <kbd>↑</kbd> <kbd>↓</kbd> 반음 옮기기, 근음·종류를 고르면 바뀜</td></tr>
               <tr><td><kbd>←</kbd> <kbd>→</kbd>, <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>커서 이동 / 구간 선택 (퀀타이즈 한 칸씩). 구간에서 <kbd>Del</kbd>는 기호만 지움</td></tr>
               <tr><td>검색칸</td><td>코드 이름(GM7, Bb7, C/E)을 치고 <kbd>Enter</kbd>. 종류만 치면(m7) 종류 열을 거름</td></tr>
-              <tr><td><kbd>Esc</kbd></td><td>고른 기호·구간 풀기</td></tr>
+              <tr><td>코드 표기만 버튼</td><td>끄면 구성음도 넣음 (근음 = 입력 옥타브의 C~B, 길이 = 퀀타이즈 한 칸). 넣은 음은 골라진 채로: <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+<kbd>↑</kbd> <kbd>↓</kbd>, <kbd>-</kbd> <kbd>=</kbd>, <kbd>Del</kbd>는 선택 모드와 같음</td></tr>
+              <tr><td><kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></td><td>넣은 음 전위 (맨 아래 음을 한 옥타브 위로 / 맨 위 음을 아래로). 기호는 슬래시 표기로 (C/E)</td></tr>
+              <tr><td><kbd>Esc</kbd></td><td>고른 기호·음·구간 풀기</td></tr>
             </tbody></table>
 
             <h3>보기</h3>
