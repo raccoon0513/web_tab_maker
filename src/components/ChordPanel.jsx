@@ -119,8 +119,6 @@ export default function ChordPanel({
     e.dataTransfer.effectAllowed = 'copy';
   };
 
-  // 종류 열: 묶음 이름을 그 묶음 첫 줄 위에
-  let lastGroup = null;
   return (
     <aside className="chord-panel" aria-label="코드">
       <div className="chord-panel-top">
@@ -145,9 +143,9 @@ export default function ChordPanel({
         </div>
         <div className="chord-list chord-qualities" role="group" aria-label="종류">
           {shown.length === 0 && <div className="chord-list-empty">맞는 종류 없음</div>}
-          {shown.map((q) => {
-            const head = q.group !== lastGroup ? q.group : null;
-            lastGroup = q.group;
+          {shown.map((q, i) => {
+            // 묶음 이름은 그 묶음 첫 줄 위에
+            const head = i === 0 || shown[i - 1].group !== q.group ? q.group : null;
             return (
               <div key={q.id} className="chord-quality-row">
                 {head && <div className="chord-group-label">{head}</div>}
