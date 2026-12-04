@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 41개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 42개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -45,6 +45,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐. 편곡 모드(`arrange`)는 음을 빼거나 베이스를 옥타브 올릴 수 있음 |
 | `src/lib/guitarArrange.js` | 기타 편곡 1단계 `arrangeForGuitar`: 음역 맞추기(`foldRange`) + 손에 맞추기(편곡 모드 배치). 원곡 → 기타 변환과 "기타용으로 정리" 버튼이 씀 |
 | `src/lib/guitarReduce.js` | 기타 편곡 2단계 `reduceForGuitar`: 원곡을 멜로디 + 베이스 + 화음으로 덜어냄 (솔로 편곡). 기타 변환 옵션 목록·기본값·검사, 편집기 악보 → 원곡 모양 `scoreToSource`도 여기 |
+| `src/components/ChordPanel.jsx` | 코드 모드 오른쪽 창: 검색칸, 지금 코드 이름과 작은 오선보 그림(끌어서 악보에 놓기), "코드 표기만" 토글, 근음·종류 열 |
 | `src/components/GuitarSwitchDialog.jsx` | 피아노 → 기타로 바꿀 때 묻는 창 (그대로 / 칠 수 있게 / 솔로 편곡) |
 | `src/lib/scoreNotes.js` | 악보 → 음 목록(시작·끝 tick, 채널) `scoreToNoteEvents`. MIDI 내보내기와 솔로 편곡이 같이 씀 (MIDI 라이브러리를 부르지 않게 따로 둠) |
 | `src/lib/notation.js` | 악보 그리기 (VexFlow): 오선보·큰보표·TAB, 줄 나누기, 줄 단위 캐시 |
@@ -89,7 +90,8 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 - 옛 형식(v1, v2)은 불러올 때 자동 변환. 읽을 수 없는 저장 데이터는 `tabEditorScore.unreadable`로 백업.
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
   `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션),
-  `tabEditorOriginalMix`(원곡 같이 재생의 원곡·악보 소리 볼륨), `tabEditorPianoKeys`(컴퓨터 키보드 피아노 입력 켬/끔).
+  `tabEditorOriginalMix`(원곡 같이 재생의 원곡·악보 소리 볼륨), `tabEditorPianoKeys`(컴퓨터 키보드 피아노 입력 켬/끔),
+  `tabEditorChordQuantize`(코드 퀀타이즈 칸, 기본 마디), `tabEditorChordSymbolOnly`("코드 표기만", 기본 켬).
 
 ## 지금까지 정한 것 (기능별)
 
@@ -196,6 +198,21 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 - 저장·되돌리기: 악보(`score`)에 들어 있어 그대로 됨. 빈 마디만 늘어난 것을 기록하지 않는 규칙에서 기호가 있는 마디는 편집으로 봄.
 - MIDI: 내보낼 때 첫 트랙에 marker 글자(`GM7`), 가져올 때 marker·text·cuePoint 중 코드 이름으로 읽히는 것을 `source.chords`로.
   악보로 변환하면 같은 격자에 맞춰 기호가 됨. 피아노 → 기타 솔로 편곡(`scoreToSource`)도 기호를 지킴.
+- **코드 모드** (2단계, 툴바 "코드" 버튼 또는 `A`. `A`는 컴퓨터 건반이 꺼져 있을 때만, 다시 누르면 입력 모드):
+  오른쪽에 코드 창(`ChordPanel`, 폭 280px, `.chord-panel`)이 붙고 악보 줄 폭이 그만큼 줄어듦(`lineWidth`).
+  창은 툴바 아래 ~ 상태 줄 위에 붙어 있음(sticky, 높이는 ResizeObserver가 `--toolbar-h`, `--statusbar-h`로 넘김).
+  - 근음: 건반 키(Z~/, Q~P의 음이름, 옥타브 무시) 또는 근음 열. 검은 건반은 C#, Eb, F#, Ab, Bb로 시작. 근음을 바꾸면 슬래시 베이스는 버림.
+  - 종류: 종류 열(묶음: 3화음, 6화음, 7화음, 더한 음, 9·11·13, 변화음). 검색칸에 이름 전체(GM7, Bb7, Am7/G, d#m)를 치면 바로 고르고
+    Enter = 넣기, 종류만(M, m7, sus) 치면 종류 열을 거름. 못 읽는 이름은 Enter 때 알림.
+  - 넣기: Enter(커서 자리에 넣고 한 칸 전진, 마디가 모자라면 늘림), 악보 클릭(그 칸), 창의 그림을 끌어다 놓기. 같은 자리면 바꿈.
+  - 칸 = 툴바 "퀀타이즈"(`.chord-quantize`): 마디 / 반 마디 / 박(박자표 분모 음표) / 반 박. 반 마디는 분자가 짝수일 때만,
+    아니면 박으로 보이지만 고른 값은 기억함(`effectiveQuantize`). 코드 모드의 ←→, Shift+←→, 클릭, 끌기가 모두 이 칸 단위.
+  - 기호 클릭 = 고르기(`selectedChord`, 파란 네모). 고른 동안 근음·종류·검색을 바꾸면 그 기호가 바뀌고, ↑↓ = 반음 옮기기(`transposeChord`),
+    Delete·Backspace = 지우기. 구간(Shift+←→, 끌기) + Delete = 구간 안 기호만 지움("음은 그대로"). 아무것도 없으면 커서 칸의 기호. Esc = 풀기.
+    다른 모드에서는 기호를 누를 수 없음.
+  - "코드 표기만" 토글(기본 켬): 켜져 있으면 기호만 넣음. 끄면 구성음도 넣는 것은 4단계에서.
+  - 이름이 긴 기호가 짧은 칸에 있으면 마디를 시간 비율만큼 넓히고(`chordMinWidth`: 기호마다 다음 기호까지의 시간 몫 × 폭 ≥ 글자 폭),
+    그래도 모자라면 그릴 때 앞 기호 글자 끝 뒤로 밈.
 
 **원곡 같이 재생** (2026-12-03, 1단계. 사용자가 고른 추천안)
 - 원곡 패널 셋째 줄 "원곡 소리"(`.source-audio`, `OriginalAudioRow`): **원곡 소리 열기**로 소리 파일(mp3 등)과 맞춤 정보(.json)를 한 번에 고름
@@ -262,7 +279,7 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 ## 다음 할 일 (사용자와 정한 순서 후보)
 
 1. **코드 기호와 코드 모드** (진행 중, 2026-12-05 사용자 지시 "순서대로 전부 진행하고 커밋해"): `CHORD_MODE_PLAN.md` 12장 0~5단계를 차례로.
-   0단계(Alt+K), 1단계(데이터·그리기·저장·MIDI)는 끝남. 6단계(자동 제안, 서버 코드 인식, 운지 그림, 튜토 표시)는 나중.
+   0단계(Alt+K), 1단계(데이터·그리기·저장·MIDI), 2단계(코드 모드 창·기호 넣기·퀀타이즈)는 끝남. 6단계(자동 제안, 서버 코드 인식, 운지 그림, 튜토 표시)는 나중.
 2. ~~Guitar Pro식 TAB 입력~~ (끝남: TAB 입력 모드). 다음 후보: TAB 모드에 주법 기호 키(h 해머링, p 풀링, s 슬라이드, b 벤딩).
 3. **기타 편곡 (진행 중, 목표: 솔로 핑거스타일)**. 사용자와 정한 순서 (2026-12-01):
    - ~~1단계 = 음역 맞추기 + 손에 맞추기 + 바꾼 곳 표시~~ (끝남. 동작은 위 "기타용으로 정리", 테스트 `arrange.test.mjs`, `arrange.ui.test.cjs`).

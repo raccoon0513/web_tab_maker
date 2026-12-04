@@ -8,7 +8,7 @@
 // 이름 글자가 아니라 근음·종류·베이스로 저장하므로, 표기 방식을 바꿔도 다시 그릴 수 있다.
 // 코드 기호는 음과 따로 있는 "코드 줄"이다. 음을 지우거나 고쳐도 기호는 그대로 남는다.
 
-import { buildMeasureStarts, ensureMeasures, fromAbs, cloneScore } from './scoreModel.js';
+import { buildMeasureStarts, ensureMeasures, fromAbs, cloneScore, timeSigLength, beatUnitTicks } from './scoreModel.js';
 
 // --- 근음 ---
 
@@ -66,41 +66,54 @@ export const transposeChord = (chord, semis) => {
 
 // --- 종류 ---
 // suffix: 악보에 적는 글자 (C 뒤에 붙음). intervals: 근음에서 반음 수 (기본형, 낮은 음부터)
+// degrees: 각 음이 근음에서 몇 도인지 (음이름 쓰기용: dim7의 9반음은 6도가 아니라 7도 = Bbb)
 // group: 코드 창 종류 열의 묶음. 순서 = 열에 보이는 순서 (CHORD_MODE_PLAN.md 2-3)
 export const QUALITIES = [
-  { id: 'maj', suffix: '', label: '(메이저)', intervals: [0, 4, 7], group: '3화음' },
-  { id: 'm', suffix: 'm', intervals: [0, 3, 7], group: '3화음' },
-  { id: 'sus4', suffix: 'sus4', intervals: [0, 5, 7], group: '3화음' },
-  { id: 'sus2', suffix: 'sus2', intervals: [0, 2, 7], group: '3화음' },
-  { id: 'dim', suffix: 'dim', intervals: [0, 3, 6], group: '3화음' },
-  { id: 'aug', suffix: 'aug', intervals: [0, 4, 8], group: '3화음' },
-  { id: '6', suffix: '6', intervals: [0, 4, 7, 9], group: '6화음' },
-  { id: 'm6', suffix: 'm6', intervals: [0, 3, 7, 9], group: '6화음' },
-  { id: '7', suffix: '7', intervals: [0, 4, 7, 10], group: '7화음' },
-  { id: 'M7', suffix: 'M7', intervals: [0, 4, 7, 11], group: '7화음' },
-  { id: 'm7', suffix: 'm7', intervals: [0, 3, 7, 10], group: '7화음' },
-  { id: 'm7b5', suffix: 'm7(b5)', intervals: [0, 3, 6, 10], group: '7화음' },
-  { id: 'dim7', suffix: 'dim7', intervals: [0, 3, 6, 9], group: '7화음' },
-  { id: 'mM7', suffix: 'mM7', intervals: [0, 3, 7, 11], group: '7화음' },
-  { id: '7sus4', suffix: '7sus4', intervals: [0, 5, 7, 10], group: '7화음' },
-  { id: 'add9', suffix: 'add9', intervals: [0, 4, 7, 14], group: '더한 음' },
-  { id: 'madd9', suffix: 'madd9', intervals: [0, 3, 7, 14], group: '더한 음' },
-  { id: '69', suffix: '6/9', intervals: [0, 4, 7, 9, 14], group: '더한 음' },
-  { id: '9', suffix: '9', intervals: [0, 4, 7, 10, 14], group: '9·11·13' },
-  { id: 'M9', suffix: 'M9', intervals: [0, 4, 7, 11, 14], group: '9·11·13' },
-  { id: 'm9', suffix: 'm9', intervals: [0, 3, 7, 10, 14], group: '9·11·13' },
+  { id: 'maj', suffix: '', label: '(메이저)', intervals: [0, 4, 7], degrees: [1, 3, 5], group: '3화음' },
+  { id: 'm', suffix: 'm', intervals: [0, 3, 7], degrees: [1, 3, 5], group: '3화음' },
+  { id: 'sus4', suffix: 'sus4', intervals: [0, 5, 7], degrees: [1, 4, 5], group: '3화음' },
+  { id: 'sus2', suffix: 'sus2', intervals: [0, 2, 7], degrees: [1, 2, 5], group: '3화음' },
+  { id: 'dim', suffix: 'dim', intervals: [0, 3, 6], degrees: [1, 3, 5], group: '3화음' },
+  { id: 'aug', suffix: 'aug', intervals: [0, 4, 8], degrees: [1, 3, 5], group: '3화음' },
+  { id: '6', suffix: '6', intervals: [0, 4, 7, 9], degrees: [1, 3, 5, 6], group: '6화음' },
+  { id: 'm6', suffix: 'm6', intervals: [0, 3, 7, 9], degrees: [1, 3, 5, 6], group: '6화음' },
+  { id: '7', suffix: '7', intervals: [0, 4, 7, 10], degrees: [1, 3, 5, 7], group: '7화음' },
+  { id: 'M7', suffix: 'M7', intervals: [0, 4, 7, 11], degrees: [1, 3, 5, 7], group: '7화음' },
+  { id: 'm7', suffix: 'm7', intervals: [0, 3, 7, 10], degrees: [1, 3, 5, 7], group: '7화음' },
+  { id: 'm7b5', suffix: 'm7(b5)', intervals: [0, 3, 6, 10], degrees: [1, 3, 5, 7], group: '7화음' },
+  { id: 'dim7', suffix: 'dim7', intervals: [0, 3, 6, 9], degrees: [1, 3, 5, 7], group: '7화음' },
+  { id: 'mM7', suffix: 'mM7', intervals: [0, 3, 7, 11], degrees: [1, 3, 5, 7], group: '7화음' },
+  { id: '7sus4', suffix: '7sus4', intervals: [0, 5, 7, 10], degrees: [1, 4, 5, 7], group: '7화음' },
+  { id: 'add9', suffix: 'add9', intervals: [0, 4, 7, 14], degrees: [1, 3, 5, 9], group: '더한 음' },
+  { id: 'madd9', suffix: 'madd9', intervals: [0, 3, 7, 14], degrees: [1, 3, 5, 9], group: '더한 음' },
+  { id: '69', suffix: '6/9', intervals: [0, 4, 7, 9, 14], degrees: [1, 3, 5, 6, 9], group: '더한 음' },
+  { id: '9', suffix: '9', intervals: [0, 4, 7, 10, 14], degrees: [1, 3, 5, 7, 9], group: '9·11·13' },
+  { id: 'M9', suffix: 'M9', intervals: [0, 4, 7, 11, 14], degrees: [1, 3, 5, 7, 9], group: '9·11·13' },
+  { id: 'm9', suffix: 'm9', intervals: [0, 3, 7, 10, 14], degrees: [1, 3, 5, 7, 9], group: '9·11·13' },
   // 11: 3음과 11음이 부딪혀 보통 3음을 뺌. 13: 11음을 뺌
-  { id: '11', suffix: '11', intervals: [0, 7, 10, 14, 17], group: '9·11·13' },
-  { id: 'm11', suffix: 'm11', intervals: [0, 3, 7, 10, 14, 17], group: '9·11·13' },
-  { id: '13', suffix: '13', intervals: [0, 4, 7, 10, 14, 21], group: '9·11·13' },
-  { id: '7b9', suffix: '7(b9)', intervals: [0, 4, 7, 10, 13], group: '변화 화음' },
-  { id: '7s9', suffix: '7(#9)', intervals: [0, 4, 7, 10, 15], group: '변화 화음' },
-  { id: '7b5', suffix: '7(b5)', intervals: [0, 4, 6, 10], group: '변화 화음' },
-  { id: '7s5', suffix: '7(#5)', intervals: [0, 4, 8, 10], group: '변화 화음' },
-  { id: 'NC', suffix: 'N.C.', label: 'N.C. (코드 없음)', intervals: [], group: '그 밖' },
+  { id: '11', suffix: '11', intervals: [0, 7, 10, 14, 17], degrees: [1, 5, 7, 9, 11], group: '9·11·13' },
+  { id: 'm11', suffix: 'm11', intervals: [0, 3, 7, 10, 14, 17], degrees: [1, 3, 5, 7, 9, 11], group: '9·11·13' },
+  { id: '13', suffix: '13', intervals: [0, 4, 7, 10, 14, 21], degrees: [1, 3, 5, 7, 9, 13], group: '9·11·13' },
+  { id: '7b9', suffix: '7(b9)', intervals: [0, 4, 7, 10, 13], degrees: [1, 3, 5, 7, 9], group: '변화 화음' },
+  { id: '7s9', suffix: '7(#9)', intervals: [0, 4, 7, 10, 15], degrees: [1, 3, 5, 7, 9], group: '변화 화음' },
+  { id: '7b5', suffix: '7(b5)', intervals: [0, 4, 6, 10], degrees: [1, 3, 5, 7], group: '변화 화음' },
+  { id: '7s5', suffix: '7(#5)', intervals: [0, 4, 8, 10], degrees: [1, 3, 5, 7], group: '변화 화음' },
+  { id: 'NC', suffix: 'N.C.', label: 'N.C. (코드 없음)', intervals: [], degrees: [], group: '그 밖' },
 ];
 export const NC = 'NC';
 const QUALITY_BY_ID = new Map(QUALITIES.map((q) => [q.id, q]));
+
+// 검색칸에 종류만 쳤을 때 (M, m7, sus, maj) 보여 줄 종류: 악보 표기가 그 글자로 시작하는 것,
+// 또는 낱말 별칭(maj, min, dim, sus, add)이 그 글자로 시작하는 것. 순서는 QUALITIES 그대로
+export const qualitiesMatching = (text) => {
+  const ids = new Set();
+  QUALITIES.forEach((q) => { if (q.suffix.startsWith(text)) ids.add(q.id); });
+  const lower = text.toLowerCase();
+  if (/^[a-z]{2,}/i.test(text)) {
+    Object.entries(QUALITY_ALIASES).forEach(([alias, id]) => { if (/^[a-z]{2,}/i.test(alias) && alias.toLowerCase().startsWith(lower)) ids.add(id); });
+  }
+  return QUALITIES.filter((q) => ids.has(q.id));
+};
 export const qualityOf = (id) => QUALITY_BY_ID.get(id) || null;
 
 // --- 이름 ---
@@ -194,6 +207,58 @@ export const chordPitches = (chord, rootPitch) => {
   // 베이스음은 근음 바로 아래에 (C/E = E C E G: 위쪽의 같은 이름 음은 그대로 둠)
   if (chord.bass) pitches.unshift(rootPitch - ((pitchClassOf(chord.root) - pitchClassOf(chord.bass) + 12) % 12 || 12));
   return pitches;
+};
+
+// 작은 오선보(높은음자리표)에 그릴 음: 근음 = 4옥타브의 그 글자, 나머지는 도수대로 글자를 정해 올바른 #/b
+//   반환 [{ key: 'eb/4', acc: 'b' | '#' | 'bb' | '##' | null }] (낮은 음부터, 슬래시 코드는 베이스음이 맨 아래)
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const ACC_TEXT = { '-2': 'bb', '-1': 'b', 0: null, 1: '#', 2: '##' };
+const naturalPitch = (letterIdx, octave) => 12 * (octave + 1) + LETTER_PC[LETTERS[letterIdx]];
+const accOf = (name) => (name.endsWith('#') ? 1 : name.endsWith('b') && name.length > 1 ? -1 : 0);
+export const chordStaffKeys = (chord) => {
+  const q = qualityOf(chord.quality);
+  if (!q || chord.quality === NC) return [];
+  const rootLetter = LETTERS.indexOf(chord.root[0]);
+  const rootPitch = naturalPitch(rootLetter, 4) + accOf(chord.root);
+  const key = (letterIdx, pitch) => {
+    const octave = 4 + Math.floor(letterIdx / 7);
+    const li = ((letterIdx % 7) + 7) % 7;
+    const acc = ACC_TEXT[pitch - naturalPitch(li, octave)] ?? null;
+    return { key: `${LETTERS[li].toLowerCase()}${acc || ''}/${octave}`, acc };
+  };
+  const keys = q.intervals.map((iv, k) => key(rootLetter + q.degrees[k] - 1, rootPitch + iv));
+  if (chord.bass) {
+    const bassPitch = rootPitch - ((pitchClassOf(chord.root) - pitchClassOf(chord.bass) + 12) % 12 || 12);
+    const bassLetter = LETTERS.indexOf(chord.bass[0]);
+    // 베이스 글자의 옥타브: 근음보다 아래에서 그 글자가 처음 나오는 곳
+    const idx = bassLetter < rootLetter ? bassLetter : bassLetter - 7;
+    keys.unshift(key(idx, bassPitch));
+  }
+  return keys;
+};
+
+// --- 코드 퀀타이즈 (넣는 자리의 단위) ---
+// 마디 / 반 마디 / 박 / 반 박. 박 = 박자표 분모 음표 (4/4는 4분, 6/8은 8분).
+// 반 마디는 분자가 짝수일 때만 (6/8 = 점4분 둘). 3/4처럼 홀수면 박으로
+export const CHORD_QUANTIZE = [
+  { id: 'measure', label: '마디' },
+  { id: 'half', label: '반 마디' },
+  { id: 'beat', label: '박' },
+  { id: 'halfbeat', label: '반 박' },
+];
+export const DEFAULT_CHORD_QUANTIZE = 'measure';
+export const halfMeasureAllowed = (ts) => ts.num % 2 === 0;
+// 그 박자에서 실제로 쓰는 단위 (반 마디를 못 쓰면 박)
+export const effectiveQuantize = (ts, unit) => (unit === 'half' && !halfMeasureAllowed(ts) ? 'beat' : unit);
+export const chordUnitTicks = (ts, unit) => {
+  const len = timeSigLength(ts);
+  const beat = beatUnitTicks(ts);
+  switch (effectiveQuantize(ts, unit)) {
+    case 'measure': return len;
+    case 'half': return len / 2;
+    case 'halfbeat': return beat / 2;
+    default: return beat;
+  }
 };
 
 // --- 악보 안의 자리 ---

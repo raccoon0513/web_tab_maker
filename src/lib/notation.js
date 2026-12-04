@@ -129,10 +129,19 @@ export const chordRowY = (m) => (m.staffLines ? m.staffLines[0] : m.tabLines[0])
 // 코드 기호 글자 폭 어림 (15px 굵은 글꼴): 마디가 좁아 이름끼리 겹치지 않게 마디 최소 폭에 씀
 const charWidth = (ch) => (/[A-Z#]/.test(ch) ? 11.5 : /[()/.]/.test(ch) ? 6 : 9.5);
 const CHORD_GAP = 12;
+export const chordLabelWidth = (name) => [...name].reduce((a, ch) => a + charWidth(ch), 0);
+// 음표 자리는 시간에 거의 비례하므로, 기호마다 "다음 기호(또는 마디 끝)까지의 시간 비율 × 폭"이 글자 폭보다 넓어야 함
 const chordMinWidth = (measure) => {
   const chords = chordsOf(measure);
   if (chords.length === 0) return 0;
-  return Math.round(chords.reduce((w, c) => w + [...chordName(c)].reduce((a, ch) => a + charWidth(ch), 0) + CHORD_GAP, 0) + MEASURE_PADDING);
+  const len = measureLength(measure);
+  let need = 0;
+  chords.forEach((c, i) => {
+    const next = i + 1 < chords.length ? chords[i + 1].time : len;
+    const share = Math.max(1, next - c.time) / len;
+    need = Math.max(need, (chordLabelWidth(chordName(c)) + CHORD_GAP) / share);
+  });
+  return Math.round(need + MEASURE_PADDING);
 };
 
 // --- 한 마디를 VexFlow 음표로 ---

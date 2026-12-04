@@ -85,6 +85,13 @@ const assert = require('assert');
   const boxes = await page.evaluate(() => [...document.querySelectorAll('.chord-symbol')].map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, r.left, r.right]; }));
   assert.equal(boxes.length, 4);
   for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i][1] >= boxes[i - 1][2], 'no overlap: ' + JSON.stringify(boxes));
+  // 4분음표 넷인 마디에서 앞 두 박에 긴 이름: 둘째 박 기호와 겹치지 않음 (마지막 줄이라 늘리지 않은 폭에서도)
+  await page.evaluate(() => { localStorage.setItem('tabEditorScore', JSON.stringify({ version: 4, bpm: 120, measures: [{ id: 1, timeSig: { num: 4, den: 4 },
+    beats: [0, 48, 96, 144].map(t => ({ time: t, duration: 48, notes: [{ pitch: 60, string: 2 }] })),
+    chords: [{ time: 0, root: 'A#', quality: 'm7b5' }, { time: 48, root: 'C', quality: '7' }] }] })); });
+  await page.reload(); await page.waitForTimeout(300);
+  const two = await page.evaluate(() => [...document.querySelectorAll('.chord-symbol')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; }));
+  assert.ok(two[1][0] >= two[0][1], 'no overlap (quarters): ' + JSON.stringify(two));
 
   console.log(errs.join('\n') || 'chord UI tests passed'); await b.close();
 })().catch(e => { console.log('FAIL', e.message); process.exit(1); });

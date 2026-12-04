@@ -5,14 +5,18 @@
 // 선택 모드 마우스: 음 클릭 = 그 음만 선택, Ctrl+클릭 = 넣거나 빼기, 빈 곳 클릭 = 선택 풀기,
 // 끌기 = 네모(.select-marquee)에 걸린 음 선택, Ctrl+끌기 = 지금 선택에 더함. 오선보 머리나 TAB 숫자 어느 쪽에 걸려도 그 음.
 //
+// 코드 모드 마우스: 클릭 = 그 칸에 코드 넣기(App), 코드 기호 클릭 = 그 기호 고르기, 끌기 = 구간,
+// 코드 창의 그림을 끌어다 놓기 = 놓은 칸에 그 코드.
+//
 // 좌표는 모두 notation.js의 engrave 결과에서 가져온다. 그래서 오선보만, 둘 다, TAB만 세 가지 보기에서
 // 커서·선택·클릭·재생 진행 바가 같은 코드로 동작한다.
 
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Renderer } from 'vexflow/bravura';
-import { engrave, timeToX, xToTime, chordRowY } from '../lib/notation';
+import { engrave, timeToX, xToTime, chordRowY, chordLabelWidth, LINE_WIDTH } from '../lib/notation';
 import { buildMeasureStarts } from '../lib/scoreModel';
 import { chordsOf, chordName } from '../lib/chords';
+import { CHORD_DRAG_TYPE } from './ChordPanel';
 
 const CURSOR_HALF_WIDTH = 9;
 const CURSOR_MARGIN = 7; // 줄 위아래로 넘치는 정도
@@ -50,9 +54,10 @@ export const findMeasure = (engraving, mIndex) => {
 export default function ScoreView({
   score, view, tieInfo, theme, notation, cursor, range, tabString, selectedNotes, step, clickable, onPickPosition, onDragRange,
   selectable, onSelectNotes, engravingRef, lineElsRef,
+  lineWidth = LINE_WIDTH, chordMode = false, selectedChord = null, onPickChord, onDropChord,
 }) {
   const [marquee, setMarquee] = useState(null); // 선택 모드 끌기 네모 { left, top, width, height } (화면 좌표)
-  const engraving = useMemo(() => engrave(score, view, tieInfo, theme, notation), [score, view, tieInfo, theme, notation]);
+  const engraving = useMemo(() => engrave(score, view, tieInfo, theme, notation, lineWidth), [score, view, tieInfo, theme, notation, lineWidth]);
   const measureStarts = useMemo(() => buildMeasureStarts(score), [score]);
   const overlayRefs = useRef([]);
   const dragRef = useRef(null);
@@ -154,7 +159,10 @@ export default function ScoreView({
       return;
     }
     if (!clickable) return;
-    dragRef.current = { x: e.clientX, y: e.clientY, li, moved: false, anchor: posAt(e.clientX, e.clientY, li, true) };
+    // 코드 모드에서 코드 기호를 누름: 떼면 그 기호를 고름 (끌면 구간)
+    const sym = chordMode && e.target.closest ? e.target.closest('.chord-symbol') : null;
+    const chordHit = sym ? { mIndex: Number(sym.dataset.mindex), time: Number(sym.dataset.time) } : null;
+    dragRef.current = { x: e.clientX, y: e.clientY, li, moved: false, anchor: posAt(e.clientX, e.clientY, li, true), chordHit };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const handlePointerMove = (e) => {
@@ -195,6 +203,7 @@ export default function ScoreView({
       return;
     }
     if (!d || d.moved) return;
+    if (d.chordHit && onPickChord) { onPickChord(d.chordHit); return; }
     const pos = posAt(e.clientX, e.clientY, d.li, false);
     if (pos) onPickPosition(pos, { shift: e.shiftKey });
   };
@@ -220,6 +229,15 @@ export default function ScoreView({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={() => { dragRef.current = null; setMarquee(null); }}
+            onDragOver={(e) => { if (chordMode && onDropChord && e.dataTransfer.types.includes(CHORD_DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
+            onDrop={(e) => {
+              if (!chordMode || !onDropChord) return;
+              const raw = e.dataTransfer.getData(CHORD_DRAG_TYPE);
+              if (!raw) return;
+              e.preventDefault();
+              const pos = posAt(e.clientX, e.clientY, li, false);
+              if (pos) onDropChord(pos, JSON.parse(raw));
+            }}
           >
             {line.measures.map((m) => {
               const [y0, y1] = measureSpanY(m);
@@ -233,11 +251,26 @@ export default function ScoreView({
                   </text>
 
                   {/* 코드 기호 (음과 따로 있는 코드 줄): 맨 위 오선 위, TAB만 보기는 TAB 위. 글자 왼쪽 끝 = 그 박 */}
-                  {chordsOf(score[m.mIndex]).map((c) => (
-                    <text key={`c-${c.time}`} className="chord-symbol" x={timeToX(m, c.time) - 5} y={chordRowY(m)}>
-                      {chordName(c)}
-                    </text>
-                  ))}
+                  {(() => { let right = -Infinity; return chordsOf(score[m.mIndex]).map((c) => {
+                    const name = chordName(c);
+                    // 음표 간격이 시간에 꼭 비례하지는 않으므로, 앞 기호 글자 끝보다 왼쪽이면 그만큼 밈
+                    const x = Math.max(timeToX(m, c.time) - 5, right + 4);
+                    right = x + chordLabelWidth(name);
+                    const y = chordRowY(m);
+                    const selected = selectedChord && selectedChord.mIndex === m.mIndex && selectedChord.time === c.time;
+                    return (
+                      <g key={`c-${c.time}`}>
+                        {selected && (
+                          <rect className="chord-symbol-box" x={x - 3} y={y - 15} width={chordLabelWidth(name) + 6} height={20} rx={2}
+                            style={{ fill: 'var(--accent-soft)', stroke: 'var(--accent)', strokeWidth: 1.5 }} />
+                        )}
+                        <text className={`chord-symbol${selected ? ' is-selected' : ''}`} x={x} y={y}
+                          data-mindex={m.mIndex} data-time={c.time} style={chordMode ? { cursor: 'pointer' } : undefined}>
+                          {name}
+                        </text>
+                      </g>
+                    );
+                  }); })()}
 
                   {/* 편곡이 옥타브를 옮긴 음(from): TAB 숫자를 보라색으로 다시 씀 (오선보 머리는 VexFlow가 보라색으로 그림).
                       커서·구간보다 먼저 그려서 그 반투명 색이 위에 덮이게 함 */}
