@@ -1,6 +1,6 @@
 // 실행: npm test (tests/README.md 참고)
 // 코드 모드 4단계: "코드 표기만"을 끄면 구성음도 넣음 (기본형, 근음 = 입력 옥타브의 C~B, 길이 = 퀀타이즈 한 칸),
-// 넣은 음이 골라진 채로 ↑↓·-/=·Delete, Alt+↑↓ 전위(기호는 슬래시 표기로). 피아노·기타
+// 넣은 음이 골라진 채로 ↑↓·-/=·Delete, 피아노 Alt+↑↓ 전위(기호는 슬래시 표기로). 기타는 모양의 줄·프렛
 const { BASE_URL, output } = require('./support/env.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
@@ -115,25 +115,20 @@ const assert = require('assert');
   assert.equal((await saved()).measures[0].beats.filter(x => x.time === 144).length, 0, 'symbol only');
   assert.deepEqual(await symbols(), [[1, 48, 'Am7/G'], [1, 96, 'N.C.'], [1, 144, 'Am']]);
 
-  // --- 기타 ---
+  // --- 기타: 고른 모양(기본 = 개방 코드 x32010)의 줄·프렛 그대로. 모양 바꾸기는 chordshapes.ui.test.cjs ---
   await open({ version: 4, bpm: 120, measures: empty });
   await key('Enter');
-  // C3 E3 G3를 빈 줄 중 가장 낮은 프렛에: 5번 줄 3프렛, 4번 줄 2프렛, 3번 줄 개방
-  assert.deepEqual(await notesAt(0, 0), ['3:55', '4:52', '5:48']);
+  assert.deepEqual(await notesAt(0, 0), ['1:64', '2:60', '3:55', '4:52', '5:48']);
   await page.screenshot({ path: output('chordnotes_light.png'), clip: { x: 0, y: 0, width: 1400, height: 420 } });
   await page.click('button[title="어두운 화면으로"]'); await page.waitForTimeout(150);
   await page.screenshot({ path: output('chordnotes_dark.png'), clip: { x: 0, y: 0, width: 1400, height: 420 } });
   await page.click('button[title="밝은 화면으로"]');
   await page.click('body', { position: { x: 5, y: 5 } });
-  await key('Alt+ArrowUp');
-  // C3이 C4로: 빈 줄 중 가장 낮은 프렛 = 2번 줄 1프렛
-  assert.deepEqual(await notesAt(0, 0), ['2:60', '3:55', '4:52']);
-  assert.deepEqual(await symbols(), [[1, 0, 'C/E']]);
   // Ctrl+↓: 고른 음을 굵은 줄 쪽으로 (선택 모드와 같음)
   await key('Control+ArrowDown');
-  assert.notDeepEqual(await notesAt(0, 0), ['2:60', '3:55', '4:52']);
+  assert.notDeepEqual(await notesAt(0, 0), ['1:64', '2:60', '3:55', '4:52', '5:48']);
   await key('Control+z');
-  assert.deepEqual(await notesAt(0, 0), ['2:60', '3:55', '4:52']);
+  assert.deepEqual(await notesAt(0, 0), ['1:64', '2:60', '3:55', '4:52', '5:48']);
   // A로 나오기
   await key('a');
   assert.equal(await page.locator('.chord-panel').count(), 0);

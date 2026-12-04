@@ -42,6 +42,7 @@ import {
   CHORD_QUANTIZE, DEFAULT_CHORD_QUANTIZE, chordUnitTicks, effectiveQuantize, halfMeasureAllowed,
   followDelete, followDuplicate, copyChords, pasteChords, chordPitches, pitchClassOf, withBassPc,
 } from './lib/chords';
+import { guitarShapes, shapeNotes, sameShapeNotes } from './lib/chordShapes';
 import ChordPanel, { CHORD_PANEL_WIDTH } from './components/ChordPanel';
 
 // --- 상수 모음 ---
@@ -505,6 +506,9 @@ export default function TabEditor() {
   const [rangeAnchor, setRangeAnchor] = useState(null); // { mIndex, time, len }
   // 코드 모드: 창에서 고른 코드(N.C.여도 root를 들고 있음), 악보에서 고른 기호 { mIndex, time }
   const [chordSel, setChordSel] = useState({ root: 'C', quality: 'maj' });
+  // 기타 모양 (CHORD_MODE_PLAN.md 5장): 창에서 고른 모양 { name: 코드 이름, key }. 다른 코드면 그 코드의 첫 모양
+  const [shapePick, setShapePick] = useState(null);
+  const panelShapes = useMemo(() => (isPiano ? null : guitarShapes(chordSel)), [isPiano, chordSel]);
   const [selectedChord, setSelectedChord] = useState(null);
   const [chordQuantize, setChordQuantize] = useState(loadChordQuantize);
   useEffect(() => { try { localStorage.setItem(CHORD_QUANTIZE_STORAGE_KEY, chordQuantize); } catch { /* 저장 불가 환경 */ } }, [chordQuantize]);
@@ -764,9 +768,16 @@ export default function TabEditor() {
     if (!chordSymbolOnly && chord.quality !== NC) {
       const unit = chordUnitAt(p.mIndex);
       const abs = toAbs(next, p.mIndex, p.time);
-      const pitches = chordNotePitches(chord);
-      next = pasteAt(next, abs, { length: unit, items: [{ offset: 0, beat: { time: 0, duration: unit, notes: pitches.map(pitch => ({ pitch })) } }] }, { isPiano });
-      entered = pitches;
+      // 기타: 고른 모양의 줄·프렛 그대로 (모양을 못 찾으면 피아노처럼 기본형을 빈 줄에)
+      if (!isPiano) {
+        const sh = pickedShape(chord, guitarShapes(chord));
+        if (sh) {
+          entered = shapeNotes(sh);
+          setShapePick({ name: chordName(chord), key: sh.key });
+        }
+      }
+      if (!entered) entered = chordNotePitches(chord).map(pitch => ({ pitch }));
+      next = pasteAt(next, abs, { length: unit, items: [{ offset: 0, beat: { time: 0, duration: unit, notes: entered.map(n => ({ ...n })) } }] }, { isPiano });
     }
     let nextCursor = p;
     if (advance) {
@@ -778,15 +789,78 @@ export default function TabEditor() {
     setRangeAnchor(null);
     setSelectedChord(null);
     if (entered) {
-      setSelectedNotes(collectAllNotes(next).filter(n => n.mIndex === p.mIndex && n.time === p.time && entered.includes(n.pitch)));
+      setSelectedNotes(collectAllNotes(next).filter(n => n.mIndex === p.mIndex && n.time === p.time
+        && entered.some(x => x.pitch === n.pitch && (x.string == null || x.string === n.string))));
       const now = getAudioCtx().currentTime;
-      entered.forEach(x => playTone(x, now, 0.6));
+      entered.forEach(x => playTone(x.pitch, now, 0.6));
     } else {
       setSelectedNotes([]);
     }
   };
-  // Alt+↑↓ 전위: 고른 음(한 자리)의 맨 아래 음을 한 옥타브 위로(↑), 맨 위 음을 한 옥타브 아래로(↓).
-  //   그 자리의 코드 기호는 맨 아래 음에 맞춰 슬래시 표기로 (C → C/E → C/G → C). 피아노·기타 같음
+  // 코드의 기타 모양 중 지금 고른 것: 창에서 고른 것이 그 코드의 것이면 그것, 아니면 첫 모양(개방 코드가 있으면 그것)
+  const pickedShape = (chord, shapes) => (shapePick && shapePick.name === chordName(chord) && shapes.find(sh => sh.key === shapePick.key)) || shapes[0] || null;
+  // 고른 음이 "코드 기호가 있는 한 자리"의 음이면 { mIndex, time, symbol }, 아니면 null (모양 바꾸기의 대상)
+  const enteredChordTarget = () => {
+    if (selectedNotes.length === 0 || selectedChord) return null;
+    const { mIndex, time } = selectedNotes[0];
+    if (!selectedNotes.every(x => x.mIndex === mIndex && x.time === time)) return null;
+    const symbol = chordAt(score, mIndex, time);
+    return symbol && symbol.quality !== NC ? { mIndex, time, symbol } : null;
+  };
+  // 그 자리의 고른 음을 모양 sh의 음으로 바꿈 (모양이 쓰는 줄의 다른 음도 바뀜). 기호는 맨 아래 음에 맞춤(근음이면 그대로)
+  const applyShapeAt = (target, sh) => {
+    let next = cloneScore(score);
+    const beat = next[target.mIndex].beats.find(b => b.time === target.time);
+    if (!beat) return;
+    const ids = new Set(selectedNotes.map(x => x.id));
+    const notes = shapeNotes(sh);
+    beat.notes = [...beat.notes.filter(n => !ids.has(noteId(n)) && !(n.string != null && sh.frets[n.string] != null)), ...notes.map(n => ({ ...n }))];
+    next = setChordAt(next, target.mIndex, target.time, withBassPc(target.symbol, sh.lowestPitch % 12));
+    setScore(next);
+    setSelectedNotes(collectAllNotes(next).filter(n => n.mIndex === target.mIndex && n.time === target.time
+      && notes.some(x => x.string === n.string && x.pitch === n.pitch)));
+    const now = getAudioCtx().currentTime;
+    notes.forEach(x => playTone(x.pitch, now, 0.6));
+  };
+  // 기타 Alt+↑↓: 같은 근음 줄에서 다음/이전 모양, Alt+Shift+↑↓: 근음 줄 바꾸기(↑ = 6 → 5 → 4번 줄).
+  //   넣은 음이 골라져 있으면 그 음을 바꾸고, 아니면 창의 모양만 바꿈
+  const cycleGuitarShape = (dir, changeString) => {
+    const target = enteredChordTarget();
+    if (selectedNotes.length > 0 && !target) { showStatus("모양은 코드 기호가 있는 한 자리의 음을 골랐을 때 바꿉니다.", true); return; }
+    const chord = target ? target.symbol : chordSel;
+    if (chord.quality === NC) return;
+    const shapes = guitarShapes(chord);
+    if (shapes.length === 0) { showStatus(`${chordName(chord)}의 기타 모양을 찾지 못했습니다.`, true); return; }
+    // 지금 모양: 고른 음과 같은 줄·높이인 모양 (음을 고쳤으면 없음), 음이 없으면 창에서 고른 모양
+    const cur = target ? shapes.find(sh => sameShapeNotes(sh, selectedNotes)) || null : pickedShape(chord, shapes);
+    let next;
+    if (changeString) {
+      const strings = [6, 5, 4].filter(st => shapes.some(sh => sh.bassString === st));
+      const curString = cur ? cur.bassString : Math.max(...selectedNotes.map(x => x.string || 0));
+      const i = strings.indexOf(curString);
+      next = shapes.find(sh => sh.bassString === strings[i < 0 ? 0 : (i + dir + strings.length) % strings.length]);
+    } else {
+      const group = cur ? shapes.filter(sh => sh.bassString === cur.bassString) : shapes;
+      if (cur && group.length < 2) {
+        showStatus(`${cur.bassString}번 줄에는 다른 모양이 없습니다. Alt+Shift+↑↓로 근음 줄을 바꿉니다.`, true);
+        return;
+      }
+      const j = cur ? group.indexOf(cur) : -1;
+      next = j < 0 ? group[0] : group[(j + dir + group.length) % group.length];
+    }
+    setShapePick({ name: chordName(chord), key: next.key });
+    if (target) applyShapeAt(target, next);
+    showStatus(`모양: ${next.label} (${next.pattern})`);
+  };
+  // 창의 모양 열 클릭: 고른 모양을 바꾸고, 넣은 음(같은 코드)이 골라져 있으면 그 음도 바꿈
+  const pickShape = (sh) => {
+    setShapePick({ name: chordName(chordSel), key: sh.key });
+    const target = enteredChordTarget();
+    if (target && chordName(target.symbol) === chordName(chordSel)) applyShapeAt(target, sh);
+  };
+
+  // 피아노 Alt+↑↓ 전위: 고른 음(한 자리)의 맨 아래 음을 한 옥타브 위로(↑), 맨 위 음을 한 옥타브 아래로(↓).
+  //   그 자리의 코드 기호는 맨 아래 음에 맞춰 슬래시 표기로 (C → C/E → C/G → C). 기타는 모양 바꾸기(위)
   const invertSelectedChord = (up) => {
     const sels = selectedNotes.filter(x => !x.mute && x.pitch != null);
     const { mIndex, time } = sels[0] || {};
@@ -894,7 +968,8 @@ export default function TabEditor() {
     const upDown = e.key === 'ArrowUp' || e.key === 'ArrowDown';
     if (e.altKey && !e.ctrlKey && !e.metaKey && upDown) {
       e.preventDefault();
-      invertSelectedChord(e.key === 'ArrowUp');
+      if (!isPiano) cycleGuitarShape(e.key === 'ArrowUp' ? 1 : -1, e.shiftKey);
+      else if (!e.shiftKey) invertSelectedChord(e.key === 'ArrowUp');
       return;
     }
     if (selectedNotes.length > 0 && !selectedChord && !e.altKey && !e.metaKey
@@ -2667,7 +2742,7 @@ export default function TabEditor() {
       setRangeAnchor(null);
       setCursor(moveCursor(score, cursor, -currentStep));
     }
-  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view, pianoKeysOn, chordSel, selectedChord, chordQuantize, chordSymbolOnly, chordFollow]);
+  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view, pianoKeysOn, chordSel, selectedChord, chordQuantize, chordSymbolOnly, chordFollow, shapePick]);
 
   const handleKeyUp = useCallback((e) => {
     const key = e.key.toLowerCase();
@@ -2998,7 +3073,8 @@ export default function TabEditor() {
       {isChordPanelOpen && (
         <ChordPanel chord={chordSel} theme={theme} symbolOnly={chordSymbolOnly} onToggleSymbolOnly={() => setChordSymbolOnly(v => !v)}
           onPickRoot={pickChordRoot} onPickQuality={pickChordQuality} onSearchChord={(c) => setChordSel(chordToPanel(c))}
-          onSubmit={submitChordSearch} selectedSymbol={!!selectedChord} />
+          onSubmit={submitChordSearch} selectedSymbol={!!selectedChord}
+          shapes={panelShapes} shapeKey={panelShapes ? (pickedShape(chordSel, panelShapes) || {}).key : null} onPickShape={pickShape} />
       )}
       </div>
 
@@ -3145,7 +3221,9 @@ export default function TabEditor() {
               <tr><td><kbd>←</kbd> <kbd>→</kbd>, <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>커서 이동 / 구간 선택 (퀀타이즈 한 칸씩). 구간에서 <kbd>Del</kbd>는 기호만 지움</td></tr>
               <tr><td>검색칸</td><td>코드 이름(GM7, Bb7, C/E)을 치고 <kbd>Enter</kbd>. 종류만 치면(m7) 종류 열을 거름</td></tr>
               <tr><td>코드 표기만 버튼</td><td>끄면 구성음도 넣음 (근음 = 입력 옥타브의 C~B, 길이 = 퀀타이즈 한 칸). 넣은 음은 골라진 채로: <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+<kbd>↑</kbd> <kbd>↓</kbd>, <kbd>-</kbd> <kbd>=</kbd>, <kbd>Del</kbd>는 선택 모드와 같음</td></tr>
-              <tr><td><kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></td><td>넣은 음 전위 (맨 아래 음을 한 옥타브 위로 / 맨 위 음을 아래로). 기호는 슬래시 표기로 (C/E)</td></tr>
+              <tr><td><kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></td><td>피아노: 넣은 음 전위 (맨 아래 음을 한 옥타브 위로 / 맨 위 음을 아래로), 기호는 슬래시 표기로 (C/E). 기타: 같은 근음 줄의 다음/이전 모양</td></tr>
+              <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></td><td>기타: 근음 줄 바꾸기 (6 → 5 → 4번 줄)</td></tr>
+              <tr><td>모양 열 (기타)</td><td>코드 모양 고르기 (개방 코드, 근음 줄과 프렛). 넣은 음이 골라져 있으면 그 음도 바뀜</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>고른 기호·음·구간 풀기</td></tr>
             </tbody></table>
 

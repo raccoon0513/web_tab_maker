@@ -2,6 +2,7 @@
 //
 //   윗줄 (작게)  왼쪽: 검색칸 / 지금 고른 코드 이름 / "코드 표기만" 토글.  오른쪽: 지금 코드의 그림 (끌어서 악보에 놓기)
 //   아랫줄       근음 열 / 종류 열 (기타는 모양 열이 더 붙음). 열마다 따로 스크롤
+//   그림: 피아노는 작은 오선보, 기타는 지금 모양의 코드 그림(세로 지판을 4프렛만 잘라냄, 시작 프렛이 1이 아니면 "3fr")
 //
 // 검색칸: 코드 이름 전체(GM7, Gmaj7, gm7, Bb7, C#m, C/E)를 치면 그 코드를 바로 고르고,
 //         종류만 치면(M, m7, sus) 종류 열을 걸러 보여 줌. Enter = 커서 자리에 넣기(기호를 골라 뒀으면 그 기호를 바꿈), Esc = 칸에서 나가기
@@ -46,9 +47,49 @@ function ChordStaff({ chord, theme }) {
   return <div className="chord-picture-staff" ref={ref} />;
 }
 
+// 기타 코드 그림 (코드 책 모양): 왼쪽이 6번 줄, 위가 낮은 프렛. 줄 위 o = 개방현, x = 치지 않는 줄
+const BOX = { left: 40, right: 108, top: 24, fret: 17, frets: 4 };
+function ChordBox({ shape }) {
+  const gap = (BOX.right - BOX.left) / 5;
+  const xOf = (s) => BOX.left + (6 - s) * gap;
+  const bottom = BOX.top + BOX.fret * BOX.frets;
+  const ink = { fill: 'var(--ink)' };
+  const line = { stroke: 'var(--staff)', strokeWidth: 1 };
+  return (
+    <svg className="chord-box" width={PICTURE_WIDTH} height={PICTURE_HEIGHT} viewBox={`0 0 ${PICTURE_WIDTH} ${PICTURE_HEIGHT}`}>
+      {[6, 5, 4, 3, 2, 1].map((s) => <line key={`s${s}`} x1={xOf(s)} x2={xOf(s)} y1={BOX.top} y2={bottom} style={line} />)}
+      {Array.from({ length: BOX.frets + 1 }, (_, i) => (
+        <line key={`f${i}`} x1={BOX.left} x2={BOX.right} y1={BOX.top + i * BOX.fret} y2={BOX.top + i * BOX.fret} style={line} />
+      ))}
+      {shape && shape.base === 1 && (
+        <rect className="chord-box-nut" x={BOX.left - 1} y={BOX.top - 3} width={BOX.right - BOX.left + 2} height={4} style={ink} />
+      )}
+      {shape && shape.base > 1 && (
+        <text className="chord-box-fret" x={BOX.left - 9} y={BOX.top + BOX.fret * 0.5 + 4} textAnchor="end" style={{ ...ink, fontSize: 11 }}>{shape.base}fr</text>
+      )}
+      {shape && [6, 5, 4, 3, 2, 1].map((s) => {
+        const f = shape.frets[s];
+        if (f == null || f === 0) {
+          return (
+            <text key={`m${s}`} className="chord-box-mark" x={xOf(s)} y={BOX.top - 8} textAnchor="middle" style={{ ...ink, fontSize: 11 }}>
+              {f == null ? 'x' : 'o'}
+            </text>
+          );
+        }
+        const row = f - shape.base;
+        if (row < 0 || row >= BOX.frets) return null;
+        return <circle key={`d${s}`} className="chord-box-dot" cx={xOf(s)} cy={BOX.top + (row + 0.5) * BOX.fret} r={5.5} style={ink} />;
+      })}
+    </svg>
+  );
+}
+
 export default function ChordPanel({
   chord, theme, symbolOnly, onToggleSymbolOnly, onPickRoot, onPickQuality, onSearchChord, onSubmit, selectedSymbol,
+  shapes, shapeKey, onPickShape,
 }) {
+  const isGuitar = Array.isArray(shapes);
+  const shape = isGuitar ? (shapes.find((sh) => sh.key === shapeKey) || null) : null;
   const [text, setText] = useState('');
   const rootPc = chord.quality === NC ? null : pitchClassOf(chord.root);
   const parsed = text.trim() ? parseChordName(text) : null;
@@ -93,7 +134,7 @@ export default function ChordPanel({
             title="켜면 악보에 코드 기호만 넣음. 끄면 구성음도 같이 넣음">코드 표기만</button>
         </div>
         <div className="chord-picture" draggable onDragStart={onDragStart} title="악보로 끌어다 놓으면 그 자리에 넣음">
-          <ChordStaff chord={chord} theme={theme} />
+          {isGuitar ? <ChordBox shape={shape} /> : <ChordStaff chord={chord} theme={theme} />}
         </div>
       </div>
       <div className="chord-panel-lists">
@@ -117,6 +158,18 @@ export default function ChordPanel({
             );
           })}
         </div>
+        {isGuitar && (
+          <div className="chord-list chord-shapes" role="group" aria-label="모양">
+            {shapes.length === 0 && <div className="chord-list-empty">모양 없음</div>}
+            {shapes.map((sh) => (
+              <button key={sh.key} className="chord-item chord-shape-item" aria-pressed={sh.key === shapeKey} onClick={() => onPickShape(sh)}
+                title={`운지 ${sh.pattern} (6번 줄부터)`}>
+                <span className="chord-shape-label">{sh.label}</span>
+                <span className="chord-shape-pattern">{sh.pattern}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </aside>
   );
