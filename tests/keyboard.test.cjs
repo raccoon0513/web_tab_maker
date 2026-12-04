@@ -49,9 +49,26 @@ const assert = require('assert');
   assert.equal(await pos(), '위치 1마디 1박', 'Ctrl+letter does not move cursor');
   assert.equal(await page.locator('.piano-keys .down').count(), 0, 'no key shown pressed');
 
-  // 화면 건반 클릭: C3 입력 → 커서 전진
+  // Alt+K: 컴퓨터 키보드 피아노 입력 끄기 → 건반 키는 음을 넣지 않음. 브라우저에 기억
+  const kbToggle = () => page.getAttribute('.keyboard-input-toggle', 'aria-pressed');
+  assert.equal(await kbToggle(), 'true');
+  await page.keyboard.press('Alt+k');
+  assert.equal(await kbToggle(), 'false'); assert.equal(await page.evaluate(() => localStorage.getItem('tabEditorPianoKeys')), '0');
+  for (const k of ['z', 'q', '/', 'm']) await page.keyboard.press(k);
+  await page.waitForTimeout(80);
+  assert.equal(JSON.stringify(await saved()), beforeCtrl, 'piano keys off: no insert');
+  assert.equal(await pos(), '위치 1마디 1박');
+  assert.equal(await page.locator('.piano-keys .down').count(), 0);
+  await page.reload(); await page.waitForTimeout(200); await page.click('body', { position: { x: 5, y: 5 } });
+  assert.equal(await kbToggle(), 'false', 'remembered after reload');
+
+  // 화면 건반 클릭: C3 입력 → 커서 전진 (컴퓨터 키보드 입력이 꺼져 있어도 됨)
   await page.click('.white-key[aria-label="C3"]'); await page.waitForTimeout(80);
   let d = await saved(); assert.deepEqual(d.measures[0].beats[0].notes.map(n => n.pitch), [48]); assert.equal(await pos(), '위치 1마디 2박');
+  // 상태 줄 버튼으로 다시 켜기, Alt+K 두 번이면 그대로
+  await page.click('.keyboard-input-toggle'); assert.equal(await kbToggle(), 'true');
+  await page.keyboard.press('Alt+k'); await page.keyboard.press('Alt+k'); assert.equal(await kbToggle(), 'true');
+  assert.equal(await pos(), '위치 1마디 2박');
   // Ctrl+클릭 두 번: 같은 자리에 화음, 커서 그대로 → 마지막은 그냥 클릭
   await page.click('.white-key[aria-label="E3"]', { modifiers: ['Control'] });
   await page.click('.black-key[aria-label="G#3"]', { modifiers: ['Control'] });

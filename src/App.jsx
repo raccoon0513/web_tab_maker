@@ -171,6 +171,7 @@ const PIANO_MAP = {
 
 // 입력 옥타브: 아랫줄(Z) 첫 키가 C 몇인지. PIANO_MAP은 C3 기준
 const OCTAVE_STORAGE_KEY = 'tabEditorOctave';
+const PIANO_KEYS_STORAGE_KEY = 'tabEditorPianoKeys'; // 컴퓨터 키보드 피아노 입력 켬/끔 ('1' / '0')
 const TAB_ADVANCE_STORAGE_KEY = 'tabEditorTabAdvance';
 const GUITAR_CONVERT_STORAGE_KEY = 'tabEditorGuitarConvert';
 const TWO_DIGIT_MS = 800; // TAB 입력: 이 시간 안에 두 번째 숫자를 치면 두 자리 프렛 (1 → 2 = 12)
@@ -512,6 +513,9 @@ export default function TabEditor() {
   useEffect(() => {
     try { localStorage.setItem(OCTAVE_STORAGE_KEY, String(octave)); } catch { /* 저장 불가 환경 */ }
   }, [octave]);
+  // 컴퓨터 키보드(Z~/, Q~P)로 음 넣기: Alt+K로 켜고 끔 (화면 건반은 늘 동작). 브라우저에 기억
+  const [pianoKeysOn, setPianoKeysOn] = useState(() => { try { return localStorage.getItem(PIANO_KEYS_STORAGE_KEY) !== '0'; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem(PIANO_KEYS_STORAGE_KEY, pianoKeysOn ? '1' : '0'); } catch { /* 저장 불가 환경 */ } }, [pianoKeysOn]);
   // 컴퓨터 키 → 지금 옥타브에서의 음높이
   const pitchOfKey = (key) => PIANO_MAP[key] + (octave - DEFAULT_OCTAVE) * 12;
 
@@ -584,6 +588,15 @@ export default function TabEditor() {
   const [activeUIKeys, setActiveUIKeys] = useState(new Set());
   const activeKeysRef = useRef(new Set()); 
   const chordAccumulatorRef = useRef(new Set()); 
+  // 컴퓨터 키보드 피아노 입력 켜고 끄기 (Alt+K, 상태 줄 버튼). 누르고 있던 건반은 버림
+  const togglePianoKeys = () => {
+    activeKeysRef.current.clear();
+    chordAccumulatorRef.current.clear();
+    setActiveUIKeys(new Set());
+    const next = !pianoKeysOn;
+    setPianoKeysOn(next);
+    showStatus(next ? '컴퓨터 키보드로 음 넣기를 켰습니다.' : '컴퓨터 키보드로 음 넣기를 껐습니다 (화면 건반은 그대로).');
+  };
 
   // 현재 입력/이동 단위 (틱)
   const currentStep = DURATION_STEPS[durIdx] * (isDotted ? 1.5 : 1);
@@ -2146,6 +2159,13 @@ export default function TabEditor() {
       return;
     }
 
+    // Alt+K: 컴퓨터 키보드 피아노 입력 켜고 끄기 (어느 모드에서나, 맥 Option+K도 e.code로 알아봄)
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyK') {
+      e.preventDefault();
+      togglePianoKeys();
+      return;
+    }
+
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
     
     // 모드 전환
@@ -2217,7 +2237,7 @@ export default function TabEditor() {
     }
     if (e.key === 'Escape') { setRangeAnchor(null); return; }
 
-    if (editorMode === 'INPUT' && PIANO_MAP[key] !== undefined && !e.repeat) {
+    if (editorMode === 'INPUT' && pianoKeysOn && !e.altKey && PIANO_MAP[key] !== undefined && !e.repeat) {
       // 녹음 모드일 때 첫 건반을 누른 순간의 "정확한 시간"을 측정하여 퀀타이즈(스냅)
       if (playbackState === 'RECORDING' && chordAccumulatorRef.current.size === 0) {
         // 사용자는 출력 지연만큼 늦게 들리는 메트로놈에 맞춰 누르므로 지연을 빼고 계산
@@ -2289,7 +2309,7 @@ export default function TabEditor() {
       setRangeAnchor(null);
       setCursor(moveCursor(score, cursor, -currentStep));
     }
-  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view]);
+  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view, pianoKeysOn]);
 
   const handleKeyUp = useCallback((e) => {
     const key = e.key.toLowerCase();
@@ -2609,6 +2629,12 @@ export default function TabEditor() {
           <span className="status-cell">모드 <b>{MODES.find(m => m.id === editorMode).label}</b></span>
           <span className="status-cell">{MODE_HINTS[editorMode]}</span>
           {editorMode === 'INPUT' && <span className="status-cell">옥타브 <b>C{octave}</b> <kbd>Ctrl</kbd>+<kbd>←</kbd><kbd>→</kbd></span>}
+          {editorMode === 'INPUT' && (
+            <span className="status-cell">
+              <button className="tool-button advance-toggle keyboard-input-toggle" aria-pressed={pianoKeysOn} onClick={togglePianoKeys}
+                title="켜면 컴퓨터 키보드(Z~/, Q~P)로 음을 넣음 (Alt+K). 화면 건반은 늘 동작">컴퓨터 건반</button>
+            </span>
+          )}
           {editorMode === 'TAB' && <span className="status-cell">줄 <b>{tabString}번</b> <kbd>↑</kbd><kbd>↓</kbd></span>}
           {editorMode === 'TAB' && (
             <span className="status-cell">
@@ -2677,6 +2703,7 @@ export default function TabEditor() {
             <table><tbody>
               <tr><td><kbd>Z</kbd> ~ <kbd>/</kbd></td><td>아래쪽 건반 (C3부터)</td></tr>
               <tr><td><kbd>Q</kbd> ~ <kbd>P</kbd></td><td>위쪽 건반 (C4부터)</td></tr>
+              <tr><td><kbd>Alt</kbd>+<kbd>K</kbd></td><td>컴퓨터 키보드로 음 넣기 켜고 끄기 (상태 줄 "컴퓨터 건반" 버튼과 같음. 화면 건반은 늘 동작)</td></tr>
               <tr><td><kbd>-</kbd> <kbd>=</kbd> 또는 <kbd>↓</kbd> <kbd>↑</kbd></td><td>입력 길이 바꾸기 (툴바 음표 버튼으로도)</td></tr>
               <tr><td><kbd>\</kbd></td><td>점음표 켜기/끄기</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>입력 옥타브 내리기/올리기 (아랫줄 Z가 C1~C6). 건반 위 바를 클릭하거나 끌어도 됨</td></tr>

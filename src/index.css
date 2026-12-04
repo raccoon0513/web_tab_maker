@@ -54,7 +54,8 @@
      .statusbar              아래쪽 상태 줄 + 건반
        .status-row             상태 줄
          .status-cell            칸 하나 (.length-cell = 입력 길이 버튼 칸, .range-cell = 선택 구간 길이,
-                                 .advance-toggle = TAB 입력 자동 전진 버튼)
+                                 .advance-toggle = TAB 입력 자동 전진 버튼, 같은 모양의 켜고 끄는 버튼에도 씀.
+                                 .keyboard-input-toggle = 입력 모드 "컴퓨터 건반" 버튼, Alt+K)
          .status-message         오른쪽 안내 문구
        .key-panel              화면 건반 (입력 모드에서만)
          .octave-bar             옥타브 바 (.octave-window 칠 수 있는 범위, .octave-out-of-range 기타 음역 밖,
