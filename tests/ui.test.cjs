@@ -20,7 +20,7 @@ const key = async (page, k) => { await page.keyboard.down(k); await page.keyboar
      {id:2,beats:[{time:0,duration:1,notes:{3:2},tieId:'t1'}]}])));
   await page.reload(); await page.waitForTimeout(200);
   let d = await read(page);
-  assert.equal(d.version, 3); assert.equal(d.bpm, 120);
+  assert.equal(d.version, 4); assert.equal(d.bpm, 120);
   assert.deepEqual(d.measures[0].beats[0].notes, [{pitch:64,string:1}]); // v1 1번줄 0프렛 → E4
   assert.deepEqual(d.measures[0].beats.map(b => [b.time, b.duration]), [[0,48],[72,24],[144,96]]);
   // VexFlow 렌더: TAB 숫자는 .vf-tabnote, 마디 번호는 오버레이

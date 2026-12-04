@@ -10,12 +10,14 @@
 // 피아노 악보는 전부 채널 1 (피아노 소리). 다른 프로그램에서 열면 보통 MIDI와 같다.
 // @tonejs/midi는 트랙 하나에 채널 하나라서, 쓰는 채널마다 트랙을 하나씩 만든다.
 //
-// 그 밖에 담는 것: BPM, 마디마다 바뀌는 박자, 붙임줄(이어진 비트는 한 음으로), sustain(그 음의 실제 길이).
+// 그 밖에 담는 것: BPM, 마디마다 바뀌는 박자, 붙임줄(이어진 비트는 한 음으로), sustain(그 음의 실제 길이),
+// 코드 기호(그 박에 글자 표시 marker로 이름: 'GM7', 'C/E'. 다시 가져오면 원곡의 코드로 읽음).
 // 세기는 악보에 없으므로 모두 같은 값.
 
 import { Midi } from '@tonejs/midi';
 import { TPQ, buildMeasureStarts, getTimeSig, sameTimeSig } from './scoreModel.js';
 import { MUTE_CHANNEL, scoreToNoteEvents } from './scoreNotes.js';
+import { flattenChords, chordName } from './chords.js';
 
 // 악보 → 음 목록은 scoreNotes.js (기타 솔로 편곡도 같이 씀). 예전처럼 여기서도 가져다 쓸 수 있게 다시 내보냄
 export { MUTE_CHANNEL, scoreToNoteEvents };
@@ -46,6 +48,10 @@ export const scoreToMidi = (measures, bpm, instrument = 'guitar') => {
     if (mi === 0 || !sameTimeSig(sig, getTimeSig(measures[mi - 1]))) {
       midi.header.timeSignatures.push({ ticks: starts[mi] * TICK_SCALE, timeSignature: [sig.num, sig.den] });
     }
+  });
+  // 코드 기호: 첫 트랙(지휘 트랙)의 marker
+  flattenChords(measures).forEach(({ abs, chord }) => {
+    midi.header.meta.push({ type: 'marker', text: chordName(chord), ticks: abs * TICK_SCALE });
   });
   midi.header.update();
 

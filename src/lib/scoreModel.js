@@ -4,11 +4,12 @@
 //   48은 2, 3, 4, 8, 16으로 나누어떨어져서 16분음표(12), 8분 셋잇단(16),
 //   32분음표(6)까지 모두 정수로 표현된다. 부동소수 오차 보정이 필요 없다.
 //
-// 데이터 구조 (version 3)
-//   저장 형식: { version: 3, bpm, measures: Measure[], instrument?, source? }
+// 데이터 구조 (version 4)
+//   저장 형식: { version: 4, bpm, measures: Measure[], instrument?, source? }
 //     - instrument: 'guitar' | 'piano'. 없으면 기타 (예전 파일은 모두 기타)
 //     - source: MIDI에서 가져온 원곡 (구조는 midiImport.js 참고). 악보와 따로 보관
-//   Measure  : { id, timeSig: { num, den }, beats: Beat[] }
+//   Measure  : { id, timeSig: { num, den }, beats: Beat[], chords? }
+//     - chords: 코드 기호 [{ time, root, quality, bass? }] (chords.js). 없으면 코드 없음
 //   Beat     : { time, duration, notes: Note[], tieId? }
 //     - time, duration: 틱 단위. time은 마디 안에서의 위치.
 //   Note     : { pitch, string?, sustain? }  또는 뮤트 { string, mute: true }
@@ -18,15 +19,16 @@
 //         (피아노로 바꿔도 줄은 지우지 않으므로 다시 기타로 돌아오면 TAB이 그대로)
 //     - sustain: 이 음만 실제로 울리는 길이(틱). 없으면 비트의 duration
 //
-// 이전 형식은 불러올 때 차례로 변환한다: v1(박 단위 소수) → v2(줄: 프렛) → v3(음높이)
+// 이전 형식은 불러올 때 차례로 변환한다: v1(박 단위 소수) → v2(줄: 프렛) → v3(음높이) → v4(코드 기호, v3과 같고 chords만 더함)
 //
 // 마지막 마디 뒤의 시간은 "마지막 마디의 박자표가 계속된다"고 가정해서 계산한다.
 // ensureMeasures로 마디를 늘릴 때도 같은 규칙을 쓰므로 두 계산이 항상 일치한다.
 
 export const TPQ = 48;
 import { STANDARD_TUNING } from './guitar.js';
+import { withChords } from './chords.js';
 
-export const SCORE_VERSION = 3;
+export const SCORE_VERSION = 4;
 export const INSTRUMENTS = ['guitar', 'piano'];
 export const DEFAULT_TIME_SIG = Object.freeze({ num: 4, den: 4 });
 
@@ -133,12 +135,12 @@ export const splitSpanByMeasures = (score, startAbs, duration) => {
 // --- 저장 / 불러오기 ---
 
 const normalizeMeasures = (measures) =>
-  measures.map((m, i) => ({
+  measures.map((m, i) => withChords({
     ...m,
     id: i + 1,
     timeSig: m.timeSig ? { num: m.timeSig.num, den: m.timeSig.den } : { ...DEFAULT_TIME_SIG },
     beats: (Array.isArray(m.beats) ? m.beats : []).map((b) => ({ ...b, notes: Array.isArray(b.notes) ? b.notes : [] })),
-  }));
+  }, Array.isArray(m.chords) ? m.chords : []));
 
 // v1(박 단위 소수, 4/4 고정, 마디 배열) -> v2
 const migrateV1 = (measures) =>
@@ -187,7 +189,7 @@ export const loadScoreData = (raw) => {
     measures = migrateV2(migrateV1(raw));
   } else if (raw && raw.version === 2 && Array.isArray(raw.measures)) {
     measures = migrateV2(raw.measures);
-  } else if (raw && raw.version === SCORE_VERSION && Array.isArray(raw.measures)) {
+  } else if (raw && (raw.version === 3 || raw.version === SCORE_VERSION) && Array.isArray(raw.measures)) {
     measures = raw.measures;
   } else {
     return null;

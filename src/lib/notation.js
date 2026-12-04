@@ -18,6 +18,7 @@ import {
 } from 'vexflow/bravura';
 import { TPQ, measureLength, getTimeSig, sameTimeSig } from './scoreModel.js';
 import { STANDARD_TUNING, fretOf, noteId } from './guitar.js';
+import { hasChords, chordsOf, chordName } from './chords.js';
 
 export const VIEW_STAFF = 'staff';
 export const VIEW_BOTH = 'both';
@@ -118,6 +119,21 @@ const STAFF_TO_TAB = 96;                 // 오선 맨 위 줄에서 TAB 스테�
 const GRAND_GAP = 84;                    // 큰보표: 위 오선 맨 위 줄에서 아래 오선 맨 위 줄까지
 const BOTTOM_ROOM = 16;
 const TAB_STEM_ROOM = 34;                // TAB만 볼 때 아래로 내리는 기둥 자리
+// 코드 기호: 악보에 코드가 하나라도 있으면 모든 줄 위에 이만큼 자리를 더 둠 (덧줄 음과 덜 겹치게)
+const CHORD_ROOM = 18;
+const CHORD_ABOVE = 30;                  // 맨 위 줄(오선, TAB만 보기는 TAB)에서 코드 글자 밑선까지
+
+// 코드 기호를 쓸 y (글자 밑선): 맨 위 오선 위, TAB만 보기면 TAB 위
+export const chordRowY = (m) => (m.staffLines ? m.staffLines[0] : m.tabLines[0]) - CHORD_ABOVE;
+
+// 코드 기호 글자 폭 어림 (15px 굵은 글꼴): 마디가 좁아 이름끼리 겹치지 않게 마디 최소 폭에 씀
+const charWidth = (ch) => (/[A-Z#]/.test(ch) ? 11.5 : /[()/.]/.test(ch) ? 6 : 9.5);
+const CHORD_GAP = 12;
+const chordMinWidth = (measure) => {
+  const chords = chordsOf(measure);
+  if (chords.length === 0) return 0;
+  return Math.round(chords.reduce((w, c) => w + [...chordName(c)].reduce((a, ch) => a + charWidth(ch), 0) + CHORD_GAP, 0) + MEASURE_PADDING);
+};
 
 // --- 한 마디를 VexFlow 음표로 ---
 
@@ -271,7 +287,9 @@ const measureKey = (measure, mIndex, view, tieInfo, showSig, notation) => {
     return t ? `${b.time}:${t.hasPrev ? 1 : 0}${t.hasNext ? 1 : 0}` : '';
   }).join(',');
   const mode = `${notation.grand ? `g${notation.split}` : 't'}${notation.markUnplaced ? 'u' : ''}`;
-  return `${view}|${mode}|${mIndex}|${showSig ? 1 : 0}|${JSON.stringify(measure.timeSig)}|${JSON.stringify(measure.beats)}|${ties}`;
+  // 코드 기호는 VexFlow 그림에 없고 마디 폭에만 영향 (글자 폭)
+  const cw = chordMinWidth(measure);
+  return `${view}|${mode}|${mIndex}|${showSig ? 1 : 0}|${JSON.stringify(measure.timeSig)}|${JSON.stringify(measure.beats)}|${ties}${cw ? `|c${cw}` : ''}`;
 };
 
 // theme: 테마가 바뀌면 줄을 새로 만들어 다시 그림 (한 번 그린 VexFlow 객체를 다른 색으로 또 그리지 않도록)
@@ -297,7 +315,7 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
       widthCache.set(keys.at(i), minWidth);
     }
     const extra = i > 0 && showSigs.at(i) ? timeSigWidth(view, sigs.at(i)) : 0;
-    return Math.max(MIN_MEASURE_WIDTH, minWidth * SPACING_FACTOR + MEASURE_PADDING) + extra;
+    return Math.max(MIN_MEASURE_WIDTH, minWidth * SPACING_FACTOR + MEASURE_PADDING, chordMinWidth(m)) + extra;
   });
 
   // 마디를 통째로 줄에 채움
@@ -323,10 +341,11 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
   const showStaff = view !== VIEW_TAB;
   const showTab = view !== VIEW_STAFF;
   const specs = showStaff ? staffSpecs(notation) : [];
-  const staffY = STAFF_TOP;
+  const top = STAFF_TOP + (hasChords(score) ? CHORD_ROOM : 0);
+  const staffY = top;
   // 오선마다 맨 위 줄 y (큰보표는 두 개)
-  const staffYs = specs.map((_, k) => STAFF_TOP + k * GRAND_GAP);
-  const tabY = showStaff ? staffYs.at(-1) + STAFF_TO_TAB : STAFF_TOP;
+  const staffYs = specs.map((_, k) => top + k * GRAND_GAP);
+  const tabY = showStaff ? staffYs.at(-1) + STAFF_TO_TAB : top;
 
   const nextCache = new Map();
   const lines = rows.map((items, lineIndex) => {
@@ -335,7 +354,7 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
     // 줄 폭에 맞게 늘림 (마지막 줄은 너무 듬성해지지 않게 절반 이상 찼을 때만)
     const stretch = !isLast || total > lineWidth * 0.5 ? lineWidth / total : 1;
 
-    const lineKey = `${theme}|${lineWidth}|${stretch}|${items.map((it) => keys.at(it.i)).join('\n')}`;
+    const lineKey = `${theme}|${lineWidth}|${stretch}|${top}|${items.map((it) => keys.at(it.i)).join('\n')}`;
     const cached = lineCache.get(lineKey);
     if (cached) {
       nextCache.set(lineKey, cached);

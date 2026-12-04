@@ -61,7 +61,7 @@ const ser = M.serializeScore(d.measures, 90);
 const d2 = M.loadScoreData(JSON.parse(JSON.stringify(ser)));
 assert.equal(d2.bpm, 90);
 assert.deepEqual(d2.measures, d.measures);
-assert.equal(ser.version, 3);
+assert.equal(ser.version, 4);
 // 잘못된 형식
 assert.equal(M.loadScoreData({foo:1}), null);
 assert.equal(M.loadScoreData(null), null);

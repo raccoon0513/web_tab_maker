@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 39개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 41개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -39,6 +39,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/App.jsx` | 앱 전체 상태와 편집 동작 (입력, 선택, 재생, 녹음, 파일, 툴바, 상태 줄). 가장 큼 |
 | `src/index.css` | 모든 스타일. 맨 위에 **화면 목차**(어느 부분 = 어느 클래스), 테마 색 변수 |
 | `src/lib/scoreModel.js` | 악보 데이터 형식, 저장/불러오기, 옛 형식 변환, 시간(tick) 계산 |
+| `src/lib/chords.js` | 코드 기호: 근음·종류 표(`ROOT_CHOICES`, `QUALITIES`), 이름 쓰기·읽기(`chordName`, `parseChordName`), 구성음, 반음 옮기기, 악보 안의 자리(`setChordAt`, `flattenChords`, `layoutChords`) |
 | `src/lib/guitar.js` | 기타 지식: 튜닝, 프렛 계산, `noteId`, `playableOn`, 입력할 때 줄 고르기 `lowestFretString` |
 | `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기 |
 | `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐. 편곡 모드(`arrange`)는 음을 빼거나 베이스를 옥타브 올릴 수 있음 |
@@ -59,11 +60,12 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/components/Icons.jsx` | 툴바 아이콘 |
 | `tests/` | 테스트와 실행 스크립트. 자세한 것은 `tests/README.md` |
 
-## 데이터 형식 (version 3)
+## 데이터 형식 (version 4)
 
 ```
-{ version: 3, bpm, measures: [Measure], instrument?: 'piano', source?: Source }
-Measure = { id, timeSig: { num, den }, beats: [Beat] }
+{ version: 4, bpm, measures: [Measure], instrument?: 'piano', source?: Source }
+Measure = { id, timeSig: { num, den }, beats: [Beat], chords?: [Chord] }
+Chord   = { time, root, quality, bass? }                // 코드 기호 (음과 따로 있는 코드 줄)
 Beat    = { time, duration, notes: [Note], tieId? }      // 같은 순간에 치는 음 묶음
 Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 ```
@@ -81,10 +83,13 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 - `source.sync`(있을 때만): 원곡 같이 재생의 맞춤 정보 `{ audioName, bpm, beatTimes: [초], offset }` (audioSync.js).
   `beatTimes[k]` = 악보(= MIDI) k번째 4분음표 박이 원곡 몇 초인지, 비어 있으면 MIDI 0초 = 원곡 0초로 `bpm`만. `offset`은 미세 조정(초, +면 원곡이 늦게).
   원곡 소리 파일 자체는 저장하지 않음 (메모리에만).
+- `chords`(2026-12-05, version 4): 마디 안 `time`에 코드 기호. `root`는 음이름 표기 그대로('C#', 'Eb'), `quality`는 종류 id
+  (`maj`, `m`, `M7`, `m7b5`, `69`, `NC` 등, chords.js `QUALITIES`), `bass`는 슬래시 코드의 베이스음. N.C.는 `root` 없음.
+  한 자리에 하나, 시간순. 없으면 필드 없음. version 3 파일은 코드 없는 악보로 읽음. `source.chords`는 원곡(MIDI 글자 표시)의 코드 `[{ tick, ... }]`.
 - 옛 형식(v1, v2)은 불러올 때 자동 변환. 읽을 수 없는 저장 데이터는 `tabEditorScore.unreadable`로 백업.
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
   `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션),
-  `tabEditorOriginalMix`(원곡 같이 재생의 원곡·악보 소리 볼륨).
+  `tabEditorOriginalMix`(원곡 같이 재생의 원곡·악보 소리 볼륨), `tabEditorPianoKeys`(컴퓨터 키보드 피아노 입력 켬/끔).
 
 ## 지금까지 정한 것 (기능별)
 
@@ -180,6 +185,18 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   (그래서 1번 줄 음역에 있던 빨간 음은 다시 가져오면 1번 줄에 놓임). @tonejs/midi가 여러 채널 트랙은 채널별로 나눠 읽어 줌.
 - Guitar Pro도 MIDI 내보내기에서 줄마다 채널 옵션이 있고, MIDI 기타는 보통 채널 1 = 1번 줄(높은 E)로 맞춤 (같은 관례).
 
+**코드 기호와 코드 모드** (2026-12-05~, 기획은 `CHORD_MODE_PLAN.md`, 그 12장 순서대로 만드는 중)
+- 코드 기호는 음과 따로 있는 "코드 줄"(`Measure.chords`). 음을 지우거나 고쳐도 기호는 남는다.
+- 그리기: 오버레이(`ScoreView`의 `.chord-symbol`, SVG 글자)에 그림. VexFlow `ChordSymbol`은 음표에 붙어야 해서 쓰지 않음
+  (빈 박에도 기호를 둘 수 있어야 함). 맨 위 오선 위(둘 다 보기는 오선보 위), TAB만 보기는 TAB 위, 튜토에는 없음.
+  악보에 코드가 하나라도 있으면 모든 줄의 위쪽에 18px(`CHORD_ROOM`)을 더 둠. 한 마디에 이름이 여럿이면 글자 폭만큼 마디를 넓힘(`chordMinWidth`).
+- x = 그 박의 시간 위치(`timeToX`), 글자 왼쪽 끝이 박. 표기는 기획 2-3장 (`CM7`, `Cm7(b5)`, `C6/9`, `N.C.`), #/b는 글자 그대로.
+- 편집과의 관계: 구간 편집(`scoreEdit.js`의 `layout`)은 마디의 다른 필드를 지키므로 기호는 원래 (마디, 위치)에 남음.
+  선택 모드 길이 바꾸기(-/=)도 기호는 그대로. 박자를 바꿀 때 마디 길이를 넘는 기호가 있으면 음처럼 막음.
+- 저장·되돌리기: 악보(`score`)에 들어 있어 그대로 됨. 빈 마디만 늘어난 것을 기록하지 않는 규칙에서 기호가 있는 마디는 편집으로 봄.
+- MIDI: 내보낼 때 첫 트랙에 marker 글자(`GM7`), 가져올 때 marker·text·cuePoint 중 코드 이름으로 읽히는 것을 `source.chords`로.
+  악보로 변환하면 같은 격자에 맞춰 기호가 됨. 피아노 → 기타 솔로 편곡(`scoreToSource`)도 기호를 지킴.
+
 **원곡 같이 재생** (2026-12-03, 1단계. 사용자가 고른 추천안)
 - 원곡 패널 셋째 줄 "원곡 소리"(`.source-audio`, `OriginalAudioRow`): **원곡 소리 열기**로 소리 파일(mp3 등)과 맞춤 정보(.json)를 한 번에 고름
   (하나씩도 됨). 맞춤 정보는 노래 → MIDI 변환 도구(`web_tab_server`의 `tab-extract --sync-json`, tab_song_box의 `midi/`에 MIDI와 같이 있음)가 만듦.
@@ -244,11 +261,8 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 
 ## 다음 할 일 (사용자와 정한 순서 후보)
 
-1. **오선보 위 코드 기호 (Am, G7)**: 논의 중. 선택지:
-   - 직접 입력 / 자동 인식(같은 순간 음들로 이름 계산) / **둘 다(추천: 자동으로 붙이고 틀린 것만 고침)**.
-   - 둘 다라면 직접 입력·표시를 먼저, 자동 인식은 다음 단계로 (고칠 수단이 먼저 있어야 함).
-   - 그리기는 VexFlow `ChordSymbol` (위첨자 지원). 정할 것: 어디에 보일지(TAB 위, 큰보표 위, 튜토), 코드 다이어그램(운지표)은 나중.
-   - 데이터 위치와 입력 방법은 아직 안 정함 (예: 마디에 `chords: [{ time, symbol }]`).
+1. **코드 기호와 코드 모드** (진행 중, 2026-12-05 사용자 지시 "순서대로 전부 진행하고 커밋해"): `CHORD_MODE_PLAN.md` 12장 0~5단계를 차례로.
+   0단계(Alt+K), 1단계(데이터·그리기·저장·MIDI)는 끝남. 6단계(자동 제안, 서버 코드 인식, 운지 그림, 튜토 표시)는 나중.
 2. ~~Guitar Pro식 TAB 입력~~ (끝남: TAB 입력 모드). 다음 후보: TAB 모드에 주법 기호 키(h 해머링, p 풀링, s 슬라이드, b 벤딩).
 3. **기타 편곡 (진행 중, 목표: 솔로 핑거스타일)**. 사용자와 정한 순서 (2026-12-01):
    - ~~1단계 = 음역 맞추기 + 손에 맞추기 + 바꾼 곳 표시~~ (끝남. 동작은 위 "기타용으로 정리", 테스트 `arrange.test.mjs`, `arrange.ui.test.cjs`).

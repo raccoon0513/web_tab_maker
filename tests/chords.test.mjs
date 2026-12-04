@@ -1,0 +1,120 @@
+// 실행: npm test (tests/README.md 참고)
+// 코드 기호: 이름 읽기·쓰기, 구성음, 반음 옮기기, 악보 안의 자리, 저장 형식(version 4)
+import assert from 'node:assert/strict';
+import * as C from '../src/lib/chords.js';
+import * as M from '../src/lib/scoreModel.js';
+import { sourceToScore } from '../src/lib/midiToScore.js';
+import { scoreToSource } from '../src/lib/guitarReduce.js';
+
+const p = C.parseChordName;
+
+// --- 이름 읽기 (검색칸, MIDI 글자) ---
+assert.deepEqual(p('GM7'), { root: 'G', quality: 'M7' });
+assert.deepEqual(p('Gmaj7'), { root: 'G', quality: 'M7' });
+assert.deepEqual(p('G△7'), { root: 'G', quality: 'M7' });
+assert.deepEqual(p('gm7'), { root: 'G', quality: 'm7' });       // 소문자 근음
+assert.deepEqual(p('Bb7'), { root: 'Bb', quality: '7' });
+assert.deepEqual(p('bb7'), { root: 'Bb', quality: '7' });
+assert.deepEqual(p('C#m'), { root: 'C#', quality: 'm' });
+assert.deepEqual(p('D#m'), { root: 'D#', quality: 'm' });      // 친 표기 그대로
+assert.deepEqual(p('Ebm'), { root: 'Eb', quality: 'm' });
+assert.deepEqual(p('C/E'), { root: 'C', quality: 'maj', bass: 'E' });
+assert.deepEqual(p('c/e'), { root: 'C', quality: 'maj', bass: 'E' });
+assert.deepEqual(p('Am7/G'), { root: 'A', quality: 'm7', bass: 'G' });
+assert.deepEqual(p('C/C'), { root: 'C', quality: 'maj' });     // 베이스가 근음이면 슬래시 없음
+assert.deepEqual(p('C6/9'), { root: 'C', quality: '69' });     // /9는 베이스가 아님
+assert.deepEqual(p('C6/9/E'), { root: 'C', quality: '69', bass: 'E' });
+assert.deepEqual(p('Cm7(b5)'), { root: 'C', quality: 'm7b5' });
+assert.deepEqual(p('Cm7b5'), { root: 'C', quality: 'm7b5' });
+assert.deepEqual(p('Cø'), { root: 'C', quality: 'm7b5' });
+assert.deepEqual(p('CmM7'), { root: 'C', quality: 'mM7' });
+assert.deepEqual(p('Cm(maj7)'), { root: 'C', quality: 'mM7' });
+assert.deepEqual(p('CMAJ7'), { root: 'C', quality: 'M7' });    // 낱말은 대소문자 무관
+assert.deepEqual(p('C7(#9)'), { root: 'C', quality: '7s9' });
+assert.deepEqual(p('C7♭9'), { root: 'C', quality: '7b9' });
+assert.deepEqual(p(' F '), { root: 'F', quality: 'maj' });
+assert.deepEqual(p('N.C.'), { quality: 'NC' });
+assert.deepEqual(p('nc'), { quality: 'NC' });
+for (const bad of ['', 'H7', 'Cxyz', 'Verse', 'Intro', 'C/H', '7', 'm7', null, 3]) assert.equal(p(bad), null, String(bad));
+
+// 모든 종류: 쓴 이름을 다시 읽으면 같은 코드
+C.QUALITIES.forEach((q) => {
+  const chord = q.id === C.NC ? { quality: C.NC } : { root: 'Eb', quality: q.id };
+  assert.deepEqual(p(C.chordName(chord)), chord, q.id);
+});
+assert.equal(C.chordName({ root: 'G', quality: 'M7' }), 'GM7');
+assert.equal(C.chordName({ root: 'C', quality: 'm7b5' }), 'Cm7(b5)');
+assert.equal(C.chordName({ root: 'C', quality: 'maj', bass: 'E' }), 'C/E');
+assert.equal(C.chordName({ quality: 'NC' }), 'N.C.');
+assert.equal(C.QUALITIES.findIndex((q) => q.id === '69'), 17, '3화음 ~ 더한 음 = 18가지가 앞쪽');
+
+// --- 구성음 ---
+assert.deepEqual(C.chordPitches({ root: 'C', quality: 'maj' }, 48), [48, 52, 55]);
+assert.deepEqual(C.chordPitches({ root: 'A', quality: 'm7' }, 57), [57, 60, 64, 67]);
+assert.deepEqual(C.chordPitches({ root: 'C', quality: 'maj', bass: 'E' }, 48), [40, 48, 52, 55]);
+assert.deepEqual(C.chordPitches({ root: 'G', quality: 'maj', bass: 'B' }, 55), [47, 55, 59, 62]);
+assert.deepEqual(C.chordPitches({ quality: 'NC' }, 48), []);
+assert.equal(C.pitchClassOf('B#'), 0);
+assert.equal(C.pitchClassOf('Cb'), 11);
+
+// --- 반음 옮기기 ---
+assert.equal(C.transposeName('G', 1), 'G#');
+assert.equal(C.transposeName('G', -1), 'Gb');
+assert.equal(C.transposeName('Bb', 1), 'B');
+assert.equal(C.transposeName('Eb', -1), 'D');
+assert.equal(C.transposeName('Eb', 2), 'F');
+assert.equal(C.transposeName('C#', 2), 'D#');
+assert.equal(C.transposeName('B', 1), 'C');
+assert.deepEqual(C.transposeChord({ root: 'C', quality: 'maj', bass: 'E' }, 2), { root: 'D', quality: 'maj', bass: 'F#' });
+assert.deepEqual(C.transposeChord({ quality: 'NC' }, 2), { quality: 'NC' });
+
+// --- 악보 안의 자리 ---
+const ts34 = { num: 3, den: 4 };
+let score = [M.makeMeasure(1), M.makeMeasure(2, ts34)];
+score = C.setChordAt(score, 0, 96, { root: 'G', quality: '7' });
+score = C.setChordAt(score, 0, 0, { root: 'C', quality: 'maj' });
+assert.deepEqual(score[0].chords.map((c) => c.time), [0, 96], '시간순');
+score = C.setChordAt(score, 0, 0, { root: 'A', quality: 'm' });
+assert.equal(score[0].chords.length, 2, '같은 자리는 바뀜');
+assert.equal(C.chordName(C.chordAt(score, 0, 0)), 'Am');
+assert.equal(C.chordAt(score, 0, 48), null);
+score = C.setChordAt(score, 3, 48, { root: 'D', quality: 'm' });   // 악보 끝 너머: 마디를 늘림
+assert.equal(score.length, 4);
+assert.deepEqual(score[3].timeSig, ts34);
+assert.deepEqual(C.flattenChords(score).map((it) => [it.abs, C.chordName(it.chord)]), [[0, 'Am'], [96, 'G7'], [192 + 144 * 2 + 48, 'Dm']]);
+score = C.setChordAt(score, 0, 96, null);
+assert.deepEqual(score[0].chords.map((c) => c.time), [0]);
+score = C.setChordAt(score, 0, 0, null);
+assert.equal('chords' in score[0], false, '비면 필드 없음');
+assert.equal(C.hasChords(score), true);
+assert.equal(C.hasChords([M.makeMeasure(1)]), false);
+// layoutChords: 절대 위치 → 마디
+const laid = C.layoutChords([M.makeMeasure(1), M.makeMeasure(2, ts34)], [{ abs: 200, chord: { root: 'E', quality: 'm' } }, { abs: 0, chord: { root: 'C', quality: 'maj' } }]);
+assert.deepEqual(laid[0].chords, [{ root: 'C', quality: 'maj', time: 0 }]);
+assert.deepEqual(laid[1].chords, [{ root: 'E', quality: 'm', time: 8 }]);
+
+// --- 저장 형식 ---
+const v3 = M.loadScoreData({ version: 3, bpm: 100, measures: [{ id: 1, timeSig: { num: 4, den: 4 }, beats: [] }] });
+assert.equal('chords' in v3.measures[0], false, 'v3은 코드 없음');
+const v4 = M.loadScoreData({ version: 4, bpm: 100, measures: [{ id: 1, timeSig: { num: 4, den: 4 }, beats: [], chords: [
+  { time: 96, root: 'G', quality: '7' }, { time: 0, root: 'C', quality: 'maj', bass: 'E' },
+  { time: 48, root: 'H', quality: 'maj' }, { time: 60, root: 'C', quality: 'zzz' }, { time: -1, root: 'C', quality: 'm' },
+  { time: 144, quality: 'NC' }, 'junk',
+] }] });
+assert.deepEqual(v4.measures[0].chords.map(C.chordName), ['C/E', 'G7', 'N.C.'], '못 쓰는 것은 버림');
+assert.equal(M.serializeScore(v4.measures, 100).version, 4);
+assert.equal(M.loadScoreData({ version: 5, measures: [] }), null, '더 새 버전은 못 읽음');
+
+// --- 원곡의 코드 → 악보 (격자에 맞춤), 악보 → 원곡 모양 ---
+const source = {
+  tempos: [{ tick: 0, bpm: 100 }], timeSignatures: [{ tick: 0, num: 4, den: 4 }],
+  tracks: [{ id: 1, name: 'p', notes: [{ pitch: 60, tick: 0, duration: 48, velocity: 80 }] }],
+  chords: [{ tick: 1, root: 'C', quality: 'maj' }, { tick: 197, root: 'F', quality: 'M7' }, { tick: 400, root: 'Q', quality: 'maj' }],
+};
+const fromSource = sourceToScore(source, { trackIds: [1], grid: 16, instrument: 'piano' });
+assert.equal(fromSource.measures.length, 2, '코드가 있는 마디까지');
+assert.deepEqual(C.flattenChords(fromSource.measures).map((it) => [it.abs, C.chordName(it.chord)]), [[0, 'C'], [192, 'FM7']], '16분 격자 (12틱)');
+const back = scoreToSource(fromSource.measures, 100);
+assert.deepEqual(back.chords, [{ tick: 0, root: 'C', quality: 'maj' }, { tick: 192, root: 'F', quality: 'M7' }]);
+
+console.log('chords: all tests passed');

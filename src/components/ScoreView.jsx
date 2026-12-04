@@ -10,8 +10,9 @@
 
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Renderer } from 'vexflow/bravura';
-import { engrave, timeToX, xToTime } from '../lib/notation';
+import { engrave, timeToX, xToTime, chordRowY } from '../lib/notation';
 import { buildMeasureStarts } from '../lib/scoreModel';
+import { chordsOf, chordName } from '../lib/chords';
 
 const CURSOR_HALF_WIDTH = 9;
 const CURSOR_MARGIN = 7; // 줄 위아래로 넘치는 정도
@@ -230,6 +231,13 @@ export default function ScoreView({
                   <text className="measure-number" x={m.x0 + 3} y={numberY} fontSize="10" fontStyle="italic" style={{ fill: 'var(--muted)' }}>
                     {m.mIndex + 1}
                   </text>
+
+                  {/* 코드 기호 (음과 따로 있는 코드 줄): 맨 위 오선 위, TAB만 보기는 TAB 위. 글자 왼쪽 끝 = 그 박 */}
+                  {chordsOf(score[m.mIndex]).map((c) => (
+                    <text key={`c-${c.time}`} className="chord-symbol" x={timeToX(m, c.time) - 5} y={chordRowY(m)}>
+                      {chordName(c)}
+                    </text>
+                  ))}
 
                   {/* 편곡이 옥타브를 옮긴 음(from): TAB 숫자를 보라색으로 다시 씀 (오선보 머리는 VexFlow가 보라색으로 그림).
                       커서·구간보다 먼저 그려서 그 반투명 색이 위에 덮이게 함 */}

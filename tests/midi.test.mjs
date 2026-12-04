@@ -68,7 +68,7 @@ fs.writeFileSync(new URL('./fixtures/broken.mid', import.meta.url), new Uint8Arr
 
 // 저장 / 불러오기에 원곡 포함
 const saved = JSON.parse(JSON.stringify(serializeScore(createEmptyScore(), 90, src)));
-assert.equal(saved.version, 3); assert.equal(saved.source.tracks.length, 3);
+assert.equal(saved.version, 4); assert.equal(saved.source.tracks.length, 3);
 const back = loadScoreData(saved);
 assert.deepEqual(back.source, src);
 assert.equal(loadScoreData(serializeScore(createEmptyScore(), 90)).source, null);

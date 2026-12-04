@@ -37,6 +37,7 @@ import {
 } from './lib/guitarReduce';
 import GuitarSwitchDialog from './components/GuitarSwitchDialog';
 import { PIANO_LOWEST, PIANO_HIGHEST } from './lib/tutorial';
+import { chordsOf } from './lib/chords';
 
 // --- 상수 모음 ---
 const DEFAULT_BPM = 120;
@@ -946,9 +947,9 @@ export default function TabEditor() {
     const newLen = timeSigLength(newTimeSig);
     const fromIdx = Math.min(cursor.mIndex, score.length - 1);
 
-    const overflow = score.slice(fromIdx).some(m => m.beats.some(b => b.time >= newLen));
+    const overflow = score.slice(fromIdx).some(m => m.beats.some(b => b.time >= newLen) || chordsOf(m).some(c => c.time >= newLen));
     if (overflow) {
-      showStatus("마디 길이를 넘는 노트가 있어 박자를 바꿀 수 없습니다.", true);
+      showStatus("마디 길이를 넘는 노트나 코드 기호가 있어 박자를 바꿀 수 없습니다.", true);
       return;
     }
 
@@ -1562,7 +1563,8 @@ export default function TabEditor() {
     }
 
     // 4. 악보 재조립 및 화음 병합 (마디별 박자표는 그대로 유지)
-    const rebuiltScore = score.map(m => makeMeasure(m.id, getTimeSig(m)));
+    // 코드 기호는 음과 따로라 원래 자리에 그대로
+    const rebuiltScore = score.map(m => (m.chords ? { ...makeMeasure(m.id, getTimeSig(m)), chords: m.chords } : makeMeasure(m.id, getTimeSig(m))));
     const maxAbs = shiftedBeats.reduce((mx, b) => Math.max(mx, b.absTime), 0);
     ensureMeasures(rebuiltScore, fromAbs(rebuiltScore, maxAbs).mIndex);
 
@@ -2041,7 +2043,7 @@ export default function TabEditor() {
     if (restoring && restoring.score === score && restoring.instrument === instrument) { restoringRef.current = null; return; }
     if (!last || (last.score === score && last.instrument === instrument)) return;
     const onlyEmptyMeasuresAdded = last.instrument === instrument && score.length > last.score.length
-      && score.slice(last.score.length).every(m => m.beats.length === 0)
+      && score.slice(last.score.length).every(m => m.beats.length === 0 && !(m.chords && m.chords.length))
       && JSON.stringify(score.slice(0, last.score.length)) === JSON.stringify(last.score);
     if (onlyEmptyMeasuresAdded) return;
     undoStackRef.current.push(last);

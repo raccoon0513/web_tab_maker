@@ -23,6 +23,7 @@
 
 import { TPQ, TIME_SIG_DENOMINATORS, MAX_TIME_SIG_NUM, buildMeasureStarts, getTimeSig, sameTimeSig } from './scoreModel.js';
 import { scoreToNoteEvents } from './scoreNotes.js';
+import { flattenChords } from './chords.js';
 
 export const GUITAR_MODES = Object.freeze([
   { id: 'plain', label: '그대로', title: '줄 배치만 (칠 수 없는 음은 빨간색으로 남음)' },
@@ -259,6 +260,8 @@ export const scoreToSource = (measures, bpm) => {
     timeSignatures: timeSignatures.length ? timeSignatures : [{ tick: 0, num: 4, den: 4 }],
     durationTicks: Math.max(0, ...notes.map((n) => n.tick + n.duration)),
     tracks: [{ id: SCORE_TRACK_ID, name: '악보', instrument: '악보', family: 'score', channel: 1, isDrum: false, notes }],
+    // 코드 기호도 원곡처럼 담아 다시 악보로 만들 때 그대로 (midiToScore.js)
+    chords: flattenChords(measures).map(({ abs, chord }) => ({ tick: abs, ...chord })),
   };
 };
 

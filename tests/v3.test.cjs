@@ -19,7 +19,7 @@ const notesAt = (d, mi, t) => [...d.measures[mi].beats.find(b => b.time === t).n
   await fresh([M(1, [{ time: 0, duration: 48, notes: [{ pitch: 60, string: 2, sustain: 96 }] }])]);
   await key('`'); await key('ArrowUp');
   let d = await read(page);
-  assert.equal(d.version, 3);
+  assert.equal(d.version, 4);
   assert.deepEqual(notesAt(d, 0, 0), [{ pitch: 61, string: 2, sustain: 96 }], 'pitch+1, sustain kept');
   // 화면 숫자 = 계산된 프렛 2
   assert.ok((await page.$$eval('svg text', ts => ts.map(t => t.textContent))).includes('2'));
@@ -74,14 +74,14 @@ const notesAt = (d, mi, t) => [...d.measures[mi].beats.find(b => b.time === t).n
   fs.writeFileSync(output('old_v2.json'), JSON.stringify(v2));
   await page.setInputFiles('input[type=file]', output('old_v2.json')); await page.waitForTimeout(200);
   d = await read(page);
-  assert.equal(d.version, 3); assert.equal(d.bpm, 77);
+  assert.equal(d.version, 4); assert.equal(d.bpm, 77);
   assert.deepEqual(notesAt(d, 0, 0), [{ string: 1, mute: true }, { pitch: 40, string: 6, sustain: 144 }]);
   assert.equal(await page.$eval('.status-message', e => e.textContent), '악보를 불러왔습니다.');
 
   // 10) 저장 파일도 v3
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button[title^="악보를 파일"]')]);
   const saved = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
-  assert.equal(saved.version, 3); assert.ok(Array.isArray(saved.measures[0].beats[0].notes));
+  assert.equal(saved.version, 4); assert.ok(Array.isArray(saved.measures[0].beats[0].notes));
 
   assert.ok(!errs.length, errs.join('\n'));
   console.log('v3 model tests passed'); await b.close();

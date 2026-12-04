@@ -13,7 +13,7 @@ git checkout week1-midi-import
 git pull
 npm install
 npx playwright install chromium
-npm test        # 39개 모두 통과해야 정상 (빌드 → 미리보기 서버 → Playwright)
+npm test        # 41개 모두 통과해야 정상 (빌드 → 미리보기 서버 → Playwright)
 npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ```
 
@@ -24,7 +24,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ## 2. 먼저 읽을 것
 
 1. `CLAUDE.md`: 작업 규칙, 지금까지 정한 기능, 데이터 형식, 함정, 다음 할 일
-2. `tests/README.md`: 테스트 39개가 각각 무엇을 확인하는지
+2. `tests/README.md`: 테스트 41개가 각각 무엇을 확인하는지
 3. `src/index.css` 맨 위 **화면 목차**: 화면 부분 = 클래스 이름
 
 ## 3. 꼭 지킬 작업 규칙 (사용자가 정한 것, 요약)
@@ -65,7 +65,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 
 ## 5. 지금 상태
 
-- 작업 트리 깨끗함. 테스트 39개 통과.
+- 작업 트리 깨끗함. 테스트 41개 통과.
 - **기타 편곡 1·2단계 끝** (솔로 핑거스타일). 실제 곡에서 찾은 다음 개선 후보(멜로디 옥타브 내리기, 피아노 줄기 보완)는 `CLAUDE.md` 다음 할 일 3번.
 - 시험용 실제 곡 MIDI는 사용자가 따로 보관한다 (이 저장소에는 없음, 공개 저장소라 곡 이름도 적지 않음). 사이트 "MIDI 가져오기"로 열어 봄.
 - **배포됨 (2026-12-02)**: `83d673c`(기타 편곡 2단계)까지 사이트에 있다 (gh-pages `d737271`, https://raccoon0513.github.io/web_tab_maker/).
@@ -112,4 +112,4 @@ Guitar Pro와 비교한 남은 차이(사용자와 정리한 것): 주법 기호
 
 ## 9. 새 세션의 첫 메시지 예시
 
-> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 39개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.
+> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 41개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.

@@ -40,6 +40,7 @@
              .score-overlay          그 위에 겹친 표시 층 (클릭도 여기서 받음)
                .score-measure          마디 하나의 표시 묶음
                  .measure-number         마디 번호
+                 .chord-symbol           코드 기호 (Am, G7). 맨 위 오선 위, TAB만 보기는 TAB 위
                  .score-cursor           커서: 다음 음이 들어갈 자리 (반투명 파란 막대)
                  .score-range            입력 모드 선택 구간 (커서 막대가 여러 열로 넓어진 것)
                  .tab-string-cursor      TAB 입력 모드의 현재 줄 (커서 자리 TAB 줄 위 작은 네모)
@@ -291,6 +292,13 @@ body {
 .score-overlay .fret-text {
   /* 숫자는 IBM Plex에서, 숫자가 아닌 음악 기호(꼬리 등)는 글자마다 Bravura로 넘어감 */
   font-family: 'IBM Plex Sans Condensed', 'Arial Narrow', Bravura, sans-serif;
+  font-weight: 600;
+}
+
+/* 코드 기호: 악보 글자색, 조금 굵게 */
+.score-overlay .chord-symbol {
+  fill: var(--ink);
+  font-size: 15px;
   font-weight: 600;
 }
 

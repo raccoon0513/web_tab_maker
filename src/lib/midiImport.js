@@ -8,16 +8,20 @@
 //     tempos: [{ tick, bpm }], timeSignatures: [{ tick, num, den }],
 //     tracks: [{ id, name, instrument, family, channel, isDrum,
 //                notes: [{ pitch, tick, duration, velocity, string?, mute? }],
-//                hasStrings?, channels? }] }
+//                hasStrings?, channels? }],
+//     chords?: [{ tick, root, quality, bass? }] }
 //   - tick, duration: 우리 단위(4분음표 = TPQ = 48)로 바꾼 값. MIDI 파일마다 다른 해상도(ppq)를 하나로 맞춤
 //   - channel: 사람이 보는 번호 1~16 (10번 = 드럼)
 //   - velocity: 0~127 (세기)
 //   - hasStrings: 줄마다 채널을 나눈 기타 MIDI(이 사이트가 내보낸 파일, MIDI 기타 녹음)를 트랙 하나로 묶은 것.
 //       음에 string(줄)과 mute(뮤트)가 붙어 있고, channels에 원래 채널 번호들이 있음 (midiExport.js 참고)
+//   - chords: 첫 트랙의 글자 표시(marker, text, cuePoint) 중 코드 이름으로 읽히는 것 (chords.js parseChordName).
+//       악보로 변환하면 코드 기호가 됨. 없으면 필드도 없음
 
 import { Midi } from '@tonejs/midi';
 import { TPQ, timeSigLength } from './scoreModel.js';
 import { STANDARD_TUNING, STRING_COUNT, MAX_FRET } from './guitar.js';
+import { parseChordName } from './chords.js';
 
 const DRUM_CHANNEL_INDEX = 9; // MIDI 채널 10 (0부터 세면 9)
 const DEFAULT_MIDI_BPM = 120; // 템포 정보가 없을 때 MIDI 표준 기본값
@@ -116,6 +120,15 @@ export const parseMidi = (data, fileName = 'untitled.mid') => {
 
   const durationTicks = Math.max(...tracks.flatMap((t) => t.notes.map((n) => n.tick + n.duration)));
 
+  // 코드 이름 모양의 글자 표시 → 코드 (같은 자리는 뒤의 것)
+  const chordAt = new Map();
+  (midi.header.meta || []).forEach((e) => {
+    if (!['marker', 'text', 'cuePoint'].includes(e.type)) return;
+    const chord = parseChordName(e.text);
+    if (chord) chordAt.set(toTick(e.ticks), chord);
+  });
+  const chords = [...chordAt.entries()].sort((a, b) => a[0] - b[0]).map(([tick, chord]) => ({ tick, ...chord }));
+
   return {
     title: (midi.header.name || '').trim() || stripExtension(fileName),
     fileName,
@@ -126,6 +139,7 @@ export const parseMidi = (data, fileName = 'untitled.mid') => {
     tempos,
     timeSignatures,
     tracks: merged,
+    ...(chords.length ? { chords } : {}),
   };
 };
 

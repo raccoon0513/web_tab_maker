@@ -121,4 +121,27 @@ const clash = make([{ ch: 3, prog: 25, pitches: [57] }, { ch: 7, prog: 28, pitch
 const clashScore = sourceToScore(clash, { trackIds: [1], grid: 16, instrument: 'guitar' });
 assert.deepEqual(clashScore.measures[0].beats[0].notes, [{ pitch: 57, string: 3 }]);
 
+// --- 코드 기호: 내보낼 때 marker 글자, 다시 가져오면 원곡의 코드 → 악보로 변환하면 코드 기호 ---
+const chordScore = [makeMeasure(1, { num: 4, den: 4 }), makeMeasure(2, { num: 3, den: 4 })];
+chordScore[0].beats.push({ time: 0, duration: 48, notes: [{ pitch: 60 }] });
+chordScore[0].chords = [{ time: 0, root: 'C', quality: 'maj', bass: 'E' }, { time: 96, root: 'Bb', quality: 'm7b5' }];
+chordScore[1].chords = [{ time: 48, quality: 'NC' }];
+const chordMidi = new Midi(scoreToMidi(chordScore, 100, 'piano'));
+assert.deepEqual(chordMidi.header.meta.map((e) => [e.type, e.text, e.ticks]),
+  [['marker', 'C/E', 0], ['marker', 'Bbm7(b5)', 96 * MIDI_PPQ / 48], ['marker', 'N.C.', (192 + 48) * MIDI_PPQ / 48]]);
+const chordSource = parseMidi(scoreToMidi(chordScore, 100, 'piano'), 'chords.mid');
+assert.deepEqual(chordSource.chords, [
+  { tick: 0, root: 'C', quality: 'maj', bass: 'E' }, { tick: 96, root: 'Bb', quality: 'm7b5' }, { tick: 240, quality: 'NC' },
+]);
+const chordBack = sourceToScore(chordSource, { trackIds: chordSource.tracks.map((t) => t.id), grid: 16, instrument: 'piano' });
+assert.equal(chordBack.measures.length, 2);
+assert.deepEqual(chordBack.measures[0].chords, chordScore[0].chords);
+assert.deepEqual(chordBack.measures[1].chords, chordScore[1].chords);
+// 코드 이름이 아닌 글자 표시(구간 이름)는 버리고, 코드가 없으면 chords 필드도 없음
+const marked = new Midi();
+marked.header.meta.push({ type: 'marker', text: 'Verse', ticks: 0 }, { type: 'text', text: 'Am', ticks: 480 }, { type: 'lyrics', text: 'C', ticks: 960 });
+marked.addTrack().addNote({ midi: 60, ticks: 0, durationTicks: 480 });
+assert.deepEqual(parseMidi(marked.toArray(), 'marked.mid').chords, [{ tick: 48, root: 'A', quality: 'm' }]);
+assert.equal('chords' in parseMidi(scoreToMidi(guitarScore, 100, 'guitar'), 'g.mid'), false);
+
 console.log('midiExport: all tests passed');

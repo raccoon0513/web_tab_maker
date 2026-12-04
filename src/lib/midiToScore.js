@@ -18,6 +18,7 @@
 // 원곡의 tick은 가져올 때 이미 TPQ(4분음표 = 48) 단위로 바뀌어 있다.
 
 import { TPQ, timeSigLength, TIME_SIG_DENOMINATORS, MAX_TIME_SIG_NUM, makeMeasure } from './scoreModel.js';
+import { placeSourceChords } from './chords.js';
 
 export const GRID_CHOICES = [
   { id: 8, label: '8분음표', ticks: TPQ / 2 },
@@ -137,5 +138,6 @@ export const sourceToScore = (source, { trackIds, grid = DEFAULT_GRID, instrumen
   const bpm = Math.min(BPM_MAX, Math.max(BPM_MIN, Math.round(firstBpm)));
   const tempoChanges = source.tempos.filter((t, i) => i > 0 && Math.round(t.bpm) !== Math.round(source.tempos[i - 1].bpm)).length;
 
-  return { measures, bpm, noteCount: notes.length, tempoChanges };
+  // 원곡의 코드(MIDI 글자 표시)는 같은 격자에 맞춰 코드 기호로
+  return { measures: placeSourceChords(measures, source.chords, step), bpm, noteCount: notes.length, tempoChanges };
 };
