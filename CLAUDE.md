@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 42개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 43개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -91,7 +91,7 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
   `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션),
   `tabEditorOriginalMix`(원곡 같이 재생의 원곡·악보 소리 볼륨), `tabEditorPianoKeys`(컴퓨터 키보드 피아노 입력 켬/끔),
-  `tabEditorChordQuantize`(코드 퀀타이즈 칸, 기본 마디), `tabEditorChordSymbolOnly`("코드 표기만", 기본 켬).
+  `tabEditorChordQuantize`(코드 퀀타이즈 칸, 기본 마디), `tabEditorChordSymbolOnly`("코드 표기만", 기본 켬), `tabEditorChordFollow`("코드 같이", 기본 켬).
 
 ## 지금까지 정한 것 (기능별)
 
@@ -193,8 +193,16 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   (빈 박에도 기호를 둘 수 있어야 함). 맨 위 오선 위(둘 다 보기는 오선보 위), TAB만 보기는 TAB 위, 튜토에는 없음.
   악보에 코드가 하나라도 있으면 모든 줄의 위쪽에 18px(`CHORD_ROOM`)을 더 둠. 한 마디에 이름이 여럿이면 글자 폭만큼 마디를 넓힘(`chordMinWidth`).
 - x = 그 박의 시간 위치(`timeToX`), 글자 왼쪽 끝이 박. 표기는 기획 2-3장 (`CM7`, `Cm7(b5)`, `C6/9`, `N.C.`), #/b는 글자 그대로.
-- 편집과의 관계: 구간 편집(`scoreEdit.js`의 `layout`)은 마디의 다른 필드를 지키므로 기호는 원래 (마디, 위치)에 남음.
-  선택 모드 길이 바꾸기(-/=)도 기호는 그대로. 박자를 바꿀 때 마디 길이를 넘는 기호가 있으면 음처럼 막음.
+- 편집과의 관계: 구간 편집(`scoreEdit.js`의 `layout`)은 마디의 다른 필드를 지키므로 음 편집만으로는 기호가 원래 (마디, 위치)에 남음.
+  기호를 음과 같이 옮기는 일은 아래 "코드 같이" 토글이 켜져 있을 때 App이 chords.js의 `followDelete`, `followDuplicate`,
+  `copyChords`, `pasteChords`로 따로 함. 선택 모드 길이 바꾸기(-/=)는 토글과 관계없이 기호 그대로.
+- **"코드 같이" 토글** (3단계, 상태 줄 `.chord-follow-toggle`, 입력·TAB 입력·코드 모드, 기본 켬, 브라우저에 기억):
+  켜져 있으면 Delete = 지운 구간 안 기호는 지우고 뒤의 기호는 같이 당김, Ctrl+D = 구간 안 기호도 복제하고 뒤의 기호는 밂,
+  Ctrl+C/X = 구간 안 기호도 클립보드에(`clip.chords`, X여도 악보의 기호는 그대로), Ctrl+V = 같은 자리의 기호는 붙인 것으로,
+  박자 바꾸기 = 음처럼 (마디, 위치) 그대로(마디 길이를 넘는 기호가 있으면 막음). Backspace는 자리가 그대로라 토글과 관계없음.
+  꺼져 있으면 음만 바뀌고 기호는 악보 처음부터의 시각 그대로 (박자를 바꾸면 `layoutChords`로 다시 나눔, 넘치는 기호도 막지 않음).
+  지우거나 옮긴 기호 수는 알림 끝에 ("코드 기호 1개 지움, 2개 같이 옮김"). 모두 되돌리기 한 번.
+  코드 모드에는 Ctrl+C/X/V/D가 없음 (토글은 코드 모드에서 박자를 바꿀 때 쓰임).
 - 저장·되돌리기: 악보(`score`)에 들어 있어 그대로 됨. 빈 마디만 늘어난 것을 기록하지 않는 규칙에서 기호가 있는 마디는 편집으로 봄.
 - MIDI: 내보낼 때 첫 트랙에 marker 글자(`GM7`), 가져올 때 marker·text·cuePoint 중 코드 이름으로 읽히는 것을 `source.chords`로.
   악보로 변환하면 같은 격자에 맞춰 기호가 됨. 피아노 → 기타 솔로 편곡(`scoreToSource`)도 기호를 지킴.
@@ -279,7 +287,7 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 ## 다음 할 일 (사용자와 정한 순서 후보)
 
 1. **코드 기호와 코드 모드** (진행 중, 2026-12-05 사용자 지시 "순서대로 전부 진행하고 커밋해"): `CHORD_MODE_PLAN.md` 12장 0~5단계를 차례로.
-   0단계(Alt+K), 1단계(데이터·그리기·저장·MIDI), 2단계(코드 모드 창·기호 넣기·퀀타이즈)는 끝남. 6단계(자동 제안, 서버 코드 인식, 운지 그림, 튜토 표시)는 나중.
+   0단계(Alt+K), 1단계(데이터·그리기·저장·MIDI), 2단계(코드 모드 창·기호 넣기·퀀타이즈), 3단계("코드 같이" 토글)는 끝남. 6단계(자동 제안, 서버 코드 인식, 운지 그림, 튜토 표시)는 나중.
 2. ~~Guitar Pro식 TAB 입력~~ (끝남: TAB 입력 모드). 다음 후보: TAB 모드에 주법 기호 키(h 해머링, p 풀링, s 슬라이드, b 벤딩).
 3. **기타 편곡 (진행 중, 목표: 솔로 핑거스타일)**. 사용자와 정한 순서 (2026-12-01):
    - ~~1단계 = 음역 맞추기 + 손에 맞추기 + 바꾼 곳 표시~~ (끝남. 동작은 위 "기타용으로 정리", 테스트 `arrange.test.mjs`, `arrange.ui.test.cjs`).

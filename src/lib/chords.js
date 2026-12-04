@@ -308,6 +308,52 @@ export const setChordAt = (score, mIndex, time, chord) => {
 // 한 자리의 코드 (없으면 null)
 export const chordAt = (score, mIndex, time) => chordsOf(score[mIndex]).find((c) => c.time === time) || null;
 
+// --- 구간 편집과 같이 ("코드 같이" 토글, CHORD_MODE_PLAN.md 10장) ---
+// 음 편집(scoreEdit.js)은 기호를 원래 (마디, 위치)에 남긴다. 토글이 켜져 있으면 아래 함수로 기호를 음과 같이 다시 놓는다.
+// before = 편집 전 악보, after = 음만 바뀐 편집 후 악보. 구간은 [start, end) 절대 tick.
+// 돌려주는 값: { score, removed: 지운 수, copied: 복제한 수, moved: 같이 옮긴 수 }
+
+// Delete(지우고 당김): 구간 안 기호는 지우고, 뒤의 기호는 구간 길이만큼 앞으로
+export const followDelete = (before, after, start, end) => {
+  const len = end - start;
+  let removed = 0;
+  let moved = 0;
+  const items = [];
+  flattenChords(before).forEach((it) => {
+    if (it.abs >= start && it.abs < end) { removed += 1; return; }
+    if (it.abs >= end) { moved += 1; items.push({ abs: it.abs - len, chord: it.chord }); return; }
+    items.push(it);
+  });
+  return { score: layoutChords(after, items), removed, copied: 0, moved };
+};
+
+// Ctrl+D(바로 뒤에 복제): 구간 안 기호는 구간 끝 뒤에 한 벌 더, 구간 끝부터의 기호는 구간 길이만큼 뒤로
+export const followDuplicate = (before, after, start, end) => {
+  const len = end - start;
+  let copied = 0;
+  let moved = 0;
+  const items = [];
+  flattenChords(before).forEach((it) => {
+    if (it.abs >= end) { moved += 1; items.push({ abs: it.abs + len, chord: it.chord }); return; }
+    items.push(it);
+    if (it.abs >= start) { copied += 1; items.push({ abs: it.abs + len, chord: it.chord }); }
+  });
+  return { score: layoutChords(after, items), removed: 0, copied, moved };
+};
+
+// 구간 안 기호를 클립보드 모양으로: [{ offset, chord }]
+export const copyChords = (score, start, end) => flattenChords(score)
+  .filter((it) => it.abs >= start && it.abs < end)
+  .map((it) => ({ offset: it.abs - start, chord: it.chord }));
+
+// 클립보드 기호를 at부터 붙임. 같은 자리의 기호는 붙인 것으로 바뀜
+export const pasteChords = (score, at, clipChords) => {
+  if (!Array.isArray(clipChords) || clipChords.length === 0) return score;
+  const incoming = clipChords.map((c) => ({ abs: at + c.offset, chord: c.chord }));
+  const taken = new Set(incoming.map((it) => it.abs));
+  return layoutChords(score, [...flattenChords(score).filter((it) => !taken.has(it.abs)), ...incoming]);
+};
+
 // 원곡의 코드 목록 [{ tick, root, quality, bass? }]을 새 악보 마디에 넣음 (격자 step에 맞춤)
 export const placeSourceChords = (measures, chords, step = 1) => {
   if (!Array.isArray(chords) || chords.length === 0) return measures;

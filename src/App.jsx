@@ -40,6 +40,7 @@ import { PIANO_LOWEST, PIANO_HIGHEST } from './lib/tutorial';
 import {
   chordsOf, chordName, chordAt, setChordAt, flattenChords, layoutChords, transposeChord, ROOT_CHOICES, NC,
   CHORD_QUANTIZE, DEFAULT_CHORD_QUANTIZE, chordUnitTicks, effectiveQuantize, halfMeasureAllowed,
+  followDelete, followDuplicate, copyChords, pasteChords,
 } from './lib/chords';
 import ChordPanel, { CHORD_PANEL_WIDTH } from './components/ChordPanel';
 
@@ -134,6 +135,16 @@ const MODE_HINTS = {
 // 코드 모드: 넣는 자리 단위(코드 퀀타이즈), "코드 표기만" 토글. 브라우저에 기억
 const CHORD_QUANTIZE_STORAGE_KEY = 'tabEditorChordQuantize';
 const CHORD_SYMBOL_ONLY_STORAGE_KEY = 'tabEditorChordSymbolOnly';
+// "코드 같이": 음을 당기거나 밀고 복사·붙여넣을 때, 박자를 바꿀 때 코드 기호도 음과 같이 (CHORD_MODE_PLAN.md 10장)
+const CHORD_FOLLOW_STORAGE_KEY = 'tabEditorChordFollow';
+// "코드 같이" 알림 끝에 붙일 말 (지움·복제·같이 옮김 중 있는 것만)
+const chordFollowNote = ({ removed = 0, copied = 0, moved = 0 }) => {
+  const parts = [];
+  if (removed) parts.push(`${removed}개 지움`);
+  if (copied) parts.push(`${copied}개 복제`);
+  if (moved) parts.push(`${moved}개 같이 옮김`);
+  return parts.length ? ` 코드 기호 ${parts.join(', ')}.` : '';
+};
 const loadChordQuantize = () => {
   try {
     const saved = localStorage.getItem(CHORD_QUANTIZE_STORAGE_KEY);
@@ -499,6 +510,8 @@ export default function TabEditor() {
   useEffect(() => { try { localStorage.setItem(CHORD_QUANTIZE_STORAGE_KEY, chordQuantize); } catch { /* 저장 불가 환경 */ } }, [chordQuantize]);
   const [chordSymbolOnly, setChordSymbolOnly] = useState(() => { try { return localStorage.getItem(CHORD_SYMBOL_ONLY_STORAGE_KEY) !== '0'; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem(CHORD_SYMBOL_ONLY_STORAGE_KEY, chordSymbolOnly ? '1' : '0'); } catch { /* 저장 불가 환경 */ } }, [chordSymbolOnly]);
+  const [chordFollow, setChordFollow] = useState(() => { try { return localStorage.getItem(CHORD_FOLLOW_STORAGE_KEY) !== '0'; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem(CHORD_FOLLOW_STORAGE_KEY, chordFollow ? '1' : '0'); } catch { /* 저장 불가 환경 */ } }, [chordFollow]);
   const [rangeEdge, setRangeEdge] = useState(0);
   const [durIdx, setDurIdx] = useState(2); 
   const [isDotted, setIsDotted] = useState(false);
@@ -1142,20 +1155,29 @@ export default function TabEditor() {
 
   // 박자표 변경: 커서가 있는 마디부터 끝까지 적용
   //    마디가 짧아져서 밖으로 밀려나는 노트가 있으면 변경하지 않음
+  //    코드 기호: "코드 같이"가 켜져 있으면 음처럼 (마디, 위치) 그대로(넘치면 막음), 꺼져 있으면 악보 처음부터의 시각 그대로
   const handleTimeSigChange = (num, den) => {
     const newTimeSig = { num, den };
     const newLen = timeSigLength(newTimeSig);
     const fromIdx = Math.min(cursor.mIndex, score.length - 1);
 
-    const overflow = score.slice(fromIdx).some(m => m.beats.some(b => b.time >= newLen) || chordsOf(m).some(c => c.time >= newLen));
+    const overflow = score.slice(fromIdx).some(m => m.beats.some(b => b.time >= newLen) || (chordFollow && chordsOf(m).some(c => c.time >= newLen)));
     if (overflow) {
-      showStatus("마디 길이를 넘는 노트나 코드 기호가 있어 박자를 바꿀 수 없습니다.", true);
+      showStatus(chordFollow ? "마디 길이를 넘는 노트나 코드 기호가 있어 박자를 바꿀 수 없습니다." : "마디 길이를 넘는 노트가 있어 박자를 바꿀 수 없습니다.", true);
       return;
     }
 
-    setScore(prev => prev.map((m, i) => (i >= fromIdx ? { ...m, timeSig: { ...newTimeSig } } : m)));
+    let next = score.map((m, i) => (i >= fromIdx ? { ...m, timeSig: { ...newTimeSig } } : m));
+    const affected = score.slice(fromIdx).reduce((n, m) => n + chordsOf(m).length, 0);
+    let note = '';
+    if (affected > 0 && chordFollow) note = ` 코드 기호 ${affected}개도 음과 같이 옮겼습니다.`;
+    if (affected > 0 && !chordFollow) {
+      next = layoutChords(next, flattenChords(score));
+      note = ' 코드 기호는 원래 시각에 그대로 두었습니다.';
+    }
+    setScore(next);
     if (cursor.time >= newLen) setCursor({ mIndex: cursor.mIndex, time: 0 });
-    showStatus(`${fromIdx + 1}번 마디부터 ${num}/${den} 박자로 변경했습니다.`);
+    showStatus(`${fromIdx + 1}번 마디부터 ${num}/${den} 박자로 변경했습니다.${note}`);
   };
 
   // 테마 적용 (문서 전체에 걸어서 바탕색까지 바뀜)
@@ -2288,40 +2310,56 @@ export default function TabEditor() {
     return { start: c, end: c + len };
   };
 
+  // "코드 같이"가 켜져 있으면 클립보드에 구간 안 코드 기호도 넣고(chords: [{ offset, chord }]), 붙일 때 같이 붙임.
+  // X는 자리 유지라 악보의 기호는 그대로. D는 기호도 복제하고 뒤의 기호를 밂
   const handleClipboardKey = (key) => {
     const opts = { isPiano };
     if (key === 'v') {
       const clip = clipboardRef.current;
       if (!clip) { showStatus("붙여넣을 내용이 없습니다. 먼저 Ctrl+C로 복사하세요.", true); return; }
       const at = inputRange ? inputRange.start : toAbs(score, cursor.mIndex, cursor.time);
-      const next = pasteAt(score, at, clip, opts);
+      let next = pasteAt(score, at, clip, opts);
+      const nChords = chordFollow && clip.chords ? clip.chords.length : 0;
+      if (nChords) next = pasteChords(next, at, clip.chords);
       setScore(next);
       setRangeAnchor(null);
       setCursor(fromAbs(next, at + clip.length));
-      showStatus(`붙여넣었습니다 (${formatBeats(clip.length)}박).`);
+      showStatus(`붙여넣었습니다 (${formatBeats(clip.length)}박${nChords ? `, 코드 기호 ${nChords}개` : ''}).`);
       return;
     }
     const { start, end } = editSpan();
     const clip = copyRange(score, start, end);
-    if (clip.items.length === 0) { showStatus("선택한 자리에 음이 없습니다.", true); return; }
+    if (chordFollow) {
+      const chords = copyChords(score, start, end);
+      if (chords.length) clip.chords = chords;
+    }
+    const nChords = clip.chords ? clip.chords.length : 0;
+    if (clip.items.length === 0 && nChords === 0) { showStatus("선택한 자리에 음이 없습니다.", true); return; }
+    const withChordsText = nChords ? ` (코드 기호 ${nChords}개 포함)` : '';
     if (key === 'c') {
       clipboardRef.current = clip;
-      showStatus(`${formatBeats(clip.length)}박을 복사했습니다.`);
+      showStatus(`${formatBeats(clip.length)}박을 복사했습니다${withChordsText}.`);
     } else if (key === 'x') {
       clipboardRef.current = clip;
       const next = clearRange(score, start, end);
       setScore(next);
       setRangeAnchor(null);
       setCursor(fromAbs(next, start));
-      showStatus(`${formatBeats(clip.length)}박을 잘라냈습니다 (자리는 그대로).`);
+      showStatus(`${formatBeats(clip.length)}박을 잘라냈습니다 (자리는 그대로${nChords ? `, 코드 기호 ${nChords}개는 복사만` : ''}).`);
     } else if (key === 'd') {
       // 바로 뒤에 복제하고, 복제한 쪽을 선택해 둠 (Ctrl+D를 다시 누르면 또 이어서 복제)
       const len = end - start;
-      const next = duplicateRange(score, start, end, opts);
+      let next = duplicateRange(score, start, end, opts);
+      let note = '';
+      if (chordFollow) {
+        const r = followDuplicate(score, next, start, end);
+        next = r.score;
+        note = chordFollowNote(r);
+      }
       setScore(next);
       startRangeAt(fromAbs(next, end), len);
       setCursor(fromAbs(next, end));
-      showStatus(`${formatBeats(len)}박을 바로 뒤에 복제했습니다.`);
+      showStatus(`${formatBeats(len)}박을 바로 뒤에 복제했습니다.${note}`);
     }
   };
 
@@ -2500,14 +2538,23 @@ export default function TabEditor() {
         start = c;
         end = c + (beatSpanAt(score, c) || Math.min(currentStep, nextBeatAfter(score, c) - c));
       }
-      const next = e.key === 'Delete' ? deleteRange(score, start, end) : clearRange(score, start, end);
+      let next = e.key === 'Delete' ? deleteRange(score, start, end) : clearRange(score, start, end);
+      // "코드 같이": Delete는 구간 안 기호를 지우고 뒤의 기호를 같이 당김 (Backspace는 자리가 그대로라 기호도 그대로)
+      let note = '';
+      if (e.key === 'Delete' && chordFollow) {
+        const r = followDelete(score, next, start, end);
+        next = r.score;
+        note = chordFollowNote(r);
+      }
       setScore(next);
       setRangeAnchor(null);
       if (inputRange) {
         setCursor(fromAbs(next, start));
         showStatus(e.key === 'Delete'
-          ? `선택한 ${formatBeats(end - start)}박을 지우고 뒤의 음을 앞으로 당겼습니다.`
+          ? `선택한 ${formatBeats(end - start)}박을 지우고 뒤의 음을 앞으로 당겼습니다.${note}`
           : `선택한 ${formatBeats(end - start)}박의 음을 지웠습니다 (자리는 그대로).`);
+      } else if (note) {
+        showStatus(note.trim());
       }
       return;
     }
@@ -2524,7 +2571,7 @@ export default function TabEditor() {
       setRangeAnchor(null);
       setCursor(moveCursor(score, cursor, -currentStep));
     }
-  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view, pianoKeysOn, chordSel, selectedChord, chordQuantize, chordSymbolOnly]);
+  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view, pianoKeysOn, chordSel, selectedChord, chordQuantize, chordSymbolOnly, chordFollow]);
 
   const handleKeyUp = useCallback((e) => {
     const key = e.key.toLowerCase();
@@ -2886,6 +2933,12 @@ export default function TabEditor() {
                 title="켜면 숫자나 지판으로 음을 넣은 뒤 커서가 저절로 다음 자리로 감">자동 전진</button>
             </span>
           )}
+          {(editorMode === 'INPUT' || editorMode === 'TAB' || editorMode === 'CHORD') && (
+            <span className="status-cell">
+              <button className="tool-button advance-toggle chord-follow-toggle" aria-pressed={chordFollow} onClick={() => setChordFollow(v => !v)}
+                title="켜면 음을 당기거나 밀 때(Delete, Ctrl+D), 복사·붙여넣기, 박자를 바꿀 때 코드 기호도 음과 같이. 끄면 기호는 원래 시각에 그대로">코드 같이</button>
+            </span>
+          )}
           {/* 입력 길이: 음표 그림으로 지금 길이를 보여줌 (단축키 - = \ 와 같은 상태) */}
           {(editorMode === 'INPUT' || editorMode === 'TAB') && (
             <span className="status-cell length-cell">
@@ -2959,6 +3012,7 @@ export default function TabEditor() {
               <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd></td><td>선택 구간(없으면 커서 자리 음) 복사 / 잘라내기 (잘라내도 자리는 그대로)</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>선택 구간의 맨 앞(없으면 커서 자리)에 붙여넣기. 같은 순간의 음과 합쳐지고, 기타는 같은 줄이면 붙여넣는 음으로 바뀜</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>선택 구간을 바로 뒤에 복제 (뒤의 음은 밀림). 복제한 쪽이 선택되어 다시 누르면 이어서 복제</td></tr>
+              <tr><td>코드 같이 버튼</td><td>켜면 <kbd>Del</kbd>, <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd>/<kbd>D</kbd>, 박자 바꾸기에서 코드 기호도 음과 같이. 끄면 기호는 원래 시각에 그대로</td></tr>
             </tbody></table>
 
             <h3>선택 모드 (<kbd>`</kbd>로 들어가고 나옴)</h3>

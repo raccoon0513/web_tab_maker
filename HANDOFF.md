@@ -13,7 +13,7 @@ git checkout week1-midi-import
 git pull
 npm install
 npx playwright install chromium
-npm test        # 42개 모두 통과해야 정상 (빌드 → 미리보기 서버 → Playwright)
+npm test        # 43개 모두 통과해야 정상 (빌드 → 미리보기 서버 → Playwright)
 npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ```
 
@@ -24,7 +24,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ## 2. 먼저 읽을 것
 
 1. `CLAUDE.md`: 작업 규칙, 지금까지 정한 기능, 데이터 형식, 함정, 다음 할 일
-2. `tests/README.md`: 테스트 42개가 각각 무엇을 확인하는지
+2. `tests/README.md`: 테스트 43개가 각각 무엇을 확인하는지
 3. `src/index.css` 맨 위 **화면 목차**: 화면 부분 = 클래스 이름
 
 ## 3. 꼭 지킬 작업 규칙 (사용자가 정한 것, 요약)
@@ -65,7 +65,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 
 ## 5. 지금 상태
 
-- 작업 트리 깨끗함. 테스트 42개 통과.
+- 작업 트리 깨끗함. 테스트 43개 통과.
 - **기타 편곡 1·2단계 끝** (솔로 핑거스타일). 실제 곡에서 찾은 다음 개선 후보(멜로디 옥타브 내리기, 피아노 줄기 보완)는 `CLAUDE.md` 다음 할 일 3번.
 - 시험용 실제 곡 MIDI는 사용자가 따로 보관한다 (이 저장소에는 없음, 공개 저장소라 곡 이름도 적지 않음). 사이트 "MIDI 가져오기"로 열어 봄.
 - **배포됨 (2026-12-02)**: `83d673c`(기타 편곡 2단계)까지 사이트에 있다 (gh-pages `d737271`, https://raccoon0513.github.io/web_tab_maker/).
@@ -84,7 +84,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 1. **TAB 입력 모드에 주법 기호** (h 해머링, p 풀링, s 슬라이드, b 벤딩, ~ 비브라토). TAB 모드는 글자 키가 비어 있어 키를 붙이기 좋다.
    데이터 형식에 주법을 어떻게 넣을지, 그리기(VexFlow), 소리, MIDI 내보내기(벤드)까지 논의 필요.
 2. **기타 편곡 다듬기**: 1·2단계 끝. 다음 후보는 멜로디 옥타브 내리기 옵션, 피아노 독주 멜로디 줄기 보완. `CLAUDE.md` 다음 할 일 3번.
-3. **코드 기호와 코드 모드 (진행 중)**: `CHORD_MODE_PLAN.md` 12장 0~5단계를 차례로 (0~2단계 끝). `CLAUDE.md` 다음 할 일 1번.
+3. **코드 기호와 코드 모드 (진행 중)**: `CHORD_MODE_PLAN.md` 12장 0~5단계를 차례로 (0~3단계 끝). `CLAUDE.md` 다음 할 일 1번.
 4. 선택 모드 복사/붙여넣기 (붙일 자리 정하는 방법을 먼저 논의), 인쇄/PDF, MusicXML, 실제 악기 소리 등.
 5. **노래 → MIDI 변환 서버 연결** (아래 7번 참고). 원곡 같이 재생 1단계는 끝남. 다음 후보는 `CLAUDE.md` 다음 할 일 5번.
 6. ~~입력 모드 `Alt+K`로 컴퓨터 키보드 피아노 입력 켜고 끄기~~ (끝남, 2026-12-05).
@@ -112,4 +112,4 @@ Guitar Pro와 비교한 남은 차이(사용자와 정리한 것): 주법 기호
 
 ## 9. 새 세션의 첫 메시지 예시
 
-> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 42개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.
+> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 43개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.

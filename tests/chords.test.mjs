@@ -93,6 +93,32 @@ const laid = C.layoutChords([M.makeMeasure(1), M.makeMeasure(2, ts34)], [{ abs: 
 assert.deepEqual(laid[0].chords, [{ root: 'C', quality: 'maj', time: 0 }]);
 assert.deepEqual(laid[1].chords, [{ root: 'E', quality: 'm', time: 8 }]);
 
+// --- 구간 편집과 같이 ("코드 같이") ---
+const E = await import('../src/lib/scoreEdit.js');
+const q = (t) => ({ time: t, duration: 48, notes: [{ pitch: 60, string: 2 }] });
+const two = [
+  { ...M.makeMeasure(1), beats: [0, 48, 96, 144].map(q), chords: [{ time: 0, root: 'C', quality: 'maj' }, { time: 96, root: 'F', quality: 'maj' }] },
+  { ...M.makeMeasure(2), beats: [0, 48].map(q), chords: [{ time: 0, root: 'G', quality: '7' }] },
+];
+const names = (sc) => C.flattenChords(sc).map((it) => [it.abs, C.chordName(it.chord)]);
+// Delete [96, 192): F는 지우고 G7은 96으로
+let r = C.followDelete(two, E.deleteRange(two, 96, 192), 96, 192);
+assert.deepEqual(names(r.score), [[0, 'C'], [96, 'G7']]);
+assert.deepEqual([r.removed, r.moved], [1, 1]);
+assert.deepEqual(names(E.deleteRange(two, 96, 192)), [[0, 'C'], [96, 'F'], [192, 'G7']], '음 편집만으로는 기호 그대로 (꺼짐)');
+// Ctrl+D [0, 96): C를 96에 복제, F와 G7은 96만큼 뒤로 (마디가 모자라면 늘림)
+r = C.followDuplicate(two, E.duplicateRange(two, 0, 96), 0, 96);
+assert.deepEqual(names(r.score), [[0, 'C'], [96, 'C'], [192, 'F'], [288, 'G7']]);
+assert.deepEqual([r.copied, r.moved], [1, 2]);
+const longer = C.followDuplicate(two, two, 96, 288).score;
+assert.equal(longer.length, 3, '뒤로 밀린 기호 자리까지 마디를 늘림');
+assert.deepEqual(names(longer), [[0, 'C'], [96, 'F'], [192, 'G7'], [288, 'F'], [384, 'G7']]);
+// 복사·붙여넣기: 같은 자리는 붙인 것으로
+const clipChords = C.copyChords(two, 0, 192);
+assert.deepEqual(clipChords.map((c) => [c.offset, C.chordName(c.chord)]), [[0, 'C'], [96, 'F']]);
+assert.deepEqual(names(C.pasteChords(two, 192, clipChords)), [[0, 'C'], [96, 'F'], [192, 'C'], [288, 'F']]);
+assert.equal(C.pasteChords(two, 0, []), two, '붙일 기호가 없으면 그대로');
+
 // --- 저장 형식 ---
 const v3 = M.loadScoreData({ version: 3, bpm: 100, measures: [{ id: 1, timeSig: { num: 4, den: 4 }, beats: [] }] });
 assert.equal('chords' in v3.measures[0], false, 'v3은 코드 없음');
