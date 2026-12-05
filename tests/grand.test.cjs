@@ -75,5 +75,13 @@ const assert = require('assert');
   assert.deepEqual(steps.map(s => s.pos), ['3마디 1박', '3마디 2박', '3마디 3박', '3마디 4박'], JSON.stringify(steps));
   steps.slice(1).forEach((s, i) => assert.ok(s.x > steps[i].x + 5, 'cursor moves right ' + JSON.stringify(steps)));
   await page.screenshot({ path: output('grand-own-rhythm.png') });
+  // 반주 만들기가 넣은 음(acc)은 높이와 상관없이 아래 오선 (ACCOMP_PLAN.md 4장): E4·C4 반주는 아래, G5 멜로디는 위
+  await page.evaluate(() => {
+    localStorage.setItem('tabEditorScore', JSON.stringify({ version: 4, bpm: 120, measures: [
+      { id: 1, timeSig: { num: 4, den: 4 }, beats: [0, 48, 96, 144].map(t => ({ time: t, duration: 48, notes: [{ pitch: t ? 64 : 79, ...(t ? { acc: true } : { sustain: 192 }) }, ...(t ? [] : [{ pitch: 60, acc: true }])] })) }] }));
+  });
+  await page.reload(); await page.waitForTimeout(300);
+  await page.click('button:text-is("오선보")'); await page.waitForTimeout(100);
+  assert.deepEqual(await perStave(), [1, 4], 'acc notes on the lower staff');
   console.log(errs.join('\n') || 'grand staff tests passed'); await b.close();
 })().catch(e => { console.log('FAIL', e.message); process.exit(1); });

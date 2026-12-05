@@ -3,7 +3,7 @@
 // 오선보는 두 가지 (notation 옵션)
 //   - 높은음 (grand: false): 기타 관례대로 높은음자리표 하나, 실제 소리보다 한 옥타브 높게 (음자리표 아래 8)
 //   - 큰보표 (grand: true): 피아노 악보처럼 높은음자리표 + 낮은음자리표, 실제 소리 높이 그대로.
-//       split 음 이상은 위 줄, 미만은 아래 줄. 두 오선은 각자 자기 음의 길이(sustain 포함)로 그림 (staffEvents),
+//       split 음 이상은 위 줄, 미만은 아래 줄 (반주 만들기가 넣은 음 acc는 높이와 상관없이 아래 줄). 두 오선은 각자 자기 음의 길이(sustain 포함)로 그림 (staffEvents),
 //       한쪽 줄에 음이 없는 구간은 그 줄에만 쉼표
 //   markUnplaced: 기타 악보에서 줄이 없는 음(기타로 칠 수 없음)을 빨간색으로. TAB에는 숫자가 없음
 //
@@ -113,13 +113,16 @@ const staffLine = (pitch) => {
 // 음의 실제 높이. 뮤트(음높이 없음)는 그 줄의 개방현 높이에 X 머리로 표시
 const soundingPitch = (note) => (note.mute ? STANDARD_TUNING[note.string] : note.pitch);
 
+// 큰보표에서 아래 오선(왼손)에 올 음: 나눔 음보다 낮은 음, 그리고 반주 만들기가 넣은 음(acc)은 높이와 상관없이 (ACCOMP_PLAN.md 4장)
+const onLowerStaff = (note, split) => !!note.acc || soundingPitch(note) < split;
+
 // 오선 하나의 성질
-//   accepts: 이 오선에 올 음인지 / written: 적는 높이 / lineShift: 낮은음자리표는 같은 이름 음이 6줄(3칸) 위
+//   accepts(음): 이 오선에 올 음인지 / written: 적는 높이 / lineShift: 낮은음자리표는 같은 이름 음이 6줄(3칸) 위
 //   rest, wholeRest: 쉼표를 둘 자리 (가운데 줄 / 온쉼표는 넷째 줄에 매달림)
 const staffSpecs = (notation) => (notation.grand
   ? [
-    { id: 'upper', clef: 'treble', accepts: (p) => p >= notation.split, written: (p) => p, lineShift: 0, rest: 'b/4', wholeRest: 'd/5' },
-    { id: 'lower', clef: 'bass', accepts: (p) => p < notation.split, written: (p) => p, lineShift: 6, rest: 'd/3', wholeRest: 'f/3' },
+    { id: 'upper', clef: 'treble', accepts: (n) => !onLowerStaff(n, notation.split), written: (p) => p, lineShift: 0, rest: 'b/4', wholeRest: 'd/5' },
+    { id: 'lower', clef: 'bass', accepts: (n) => onLowerStaff(n, notation.split), written: (p) => p, lineShift: 6, rest: 'd/3', wholeRest: 'f/3' },
   ]
   : [
     // 기타 악보는 실제 소리보다 한 옥타브 높게 적음 (높은음자리표 아래 8)
@@ -185,7 +188,7 @@ const buildMeasure = (measure, mIndex, view, tieInfo, notation) => {
   // 오선보: 큰보표는 오선마다 자기 리듬(staffEvents), 높은음 오선 하나는 마디 리듬(events) 그대로
   staffs.forEach((st) => {
     const { spec } = st;
-    const accepts = (n) => spec.accepts(soundingPitch(n));
+    const { accepts } = spec;
     const evs = notation.grand ? staffEvents(measure, accepts) : events;
     const wholeRest = isWholeRest(evs);
     evs.forEach((ev) => {
@@ -261,7 +264,7 @@ const buildMeasure = (measure, mIndex, view, tieInfo, notation) => {
 
     // 편집용: 음마다 어느 오선에 있는지, 칸의 x를 잡을 기호 (이 시각에 시작하는 오선 기호, 음이 있는 오선 먼저.
     // 없으면 보이지 않는 칸. 같은 시각의 기호는 VexFlow가 같은 x에 둠)
-    const noteStaff = notes.map((n) => staffs.findIndex((st) => st.spec.accepts(soundingPitch(n))));
+    const noteStaff = notes.map((n) => staffs.findIndex((st) => st.spec.accepts(n)));
     const order = [...staffs.filter((_, k) => noteStaff.includes(k)), ...staffs];
     const staffNote = order.map((st) => st.firstAt.get(ev.time)).find(Boolean) || markerFirst;
     eventGeom.push({ time: ev.time, kind: ev.kind, notes, noteStaff, staffNote, tabNote: tabFirst });

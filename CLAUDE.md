@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 48개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 49개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -46,6 +46,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/guitarArrange.js` | 기타 편곡 1단계 `arrangeForGuitar`: 음역 맞추기(`foldRange`) + 손에 맞추기(편곡 모드 배치). 원곡 → 기타 변환과 "기타용으로 정리" 버튼이 씀 |
 | `src/lib/guitarReduce.js` | 기타 편곡 2단계 `reduceForGuitar`: 원곡을 멜로디 + 베이스 + 화음으로 덜어냄 (솔로 편곡). 기타 변환 옵션 목록·기본값·검사, 편집기 악보 → 원곡 모양 `scoreToSource`도 여기 |
 | `src/components/ChordPanel.jsx` | 코드 모드 오른쪽 창: 지금 코드 이름, 검색칸, 퀀타이즈, "코드 표기만" 토글, 그림(피아노 작은 오선보, 기타 코드 그림 `ChordBox`), 근음·종류·모양(기타) 열. 그림과 목록을 끌어서 악보에 놓기 |
+| `src/lib/accompany.js` | 반주 만들기 (`ACCOMP_PLAN.md`): 코드 시간표, 멜로디 읽기, 피아노 왼손 패턴 6개, 음 배치(`voiceChord`), 자동 고르기(`choosePattern`), 악보에 합치기(`applyAccompaniment`, `acc` 표시) |
 | `src/lib/chordShapes.js` | 기타 코드 모양 계산 `guitarShapes`: 개방 코드, 6·5·4번 줄 근음 모양(손 폭 4프렛), 모양 → 음 `shapeNotes`, 악보 운지 → 모양 `shapeFromNotes`·`shapeFromFrets` |
 | `src/components/GuitarSwitchDialog.jsx` | 피아노 → 기타로 바꿀 때 묻는 창 (그대로 / 칠 수 있게 / 솔로 편곡) |
 | `src/lib/scoreNotes.js` | 악보 → 음 목록(시작·끝 tick, 채널) `scoreToNoteEvents`. MIDI 내보내기와 솔로 편곡이 같이 씀 (MIDI 라이브러리를 부르지 않게 따로 둠) |
@@ -126,6 +127,7 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   큰보표의 두 오선은 각자 자기 음의 길이로 그림(`staffEvents`, 2026-12-05 `ACCOMP_PLAN.md` 6장): 칸 길이 = 그 오선 음들의 실제 길이
   (sustain, 없으면 비트 길이) 중 가장 긴 것, 같은 오선의 다음 음이나 마디 끝에서 자름. 그래서 왼손 온음표 화음 아래로 오른손이 움직여도
   아래 오선은 온음표 하나, 한쪽 오선이 빈 마디는 그 오선에 온쉼표 하나. TAB과 편집 좌표(커서, 클릭)는 두 오선을 합친 리듬 그대로.
+  반주 만들기가 넣은 음(`acc: true`)은 높이와 상관없이 아래 오선 (C4 이상 반주가 멜로디 사이에 섞이지 않게).
   기타 오선보(높은음 하나)는 예전대로 비트 길이 (사용자 결정, 이번엔 큰보표만).
 - 튜토: **악보 기준**(MIDI 원곡 아님). 악보 BPM으로 재생, 커서 마디에서 시작, 악보로 돌아가면 튜토에서 보던 마디로 커서 이동.
   원곡 같이 재생이 켜져 있으면 악보 BPM 대신 원곡 시각 (아래 "원곡 같이 재생").
@@ -350,7 +352,8 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
    지금은 그 도구가 만든 `.mid`를 "MIDI 가져오기"로 연다. 자세한 것은 그 저장소의 CLAUDE.md.
 6. **반주 만들기 (진행 중, 2026-12-05 사용자 결정 "1 반주법부터")**: 코드와 멜로디(없으면 코드만)를 보고 휴리스틱으로 반주를 더함.
    기획 `ACCOMP_PLAN.md` (정한 것: 버튼은 코드 모드 창 안, 피아노 먼저, 이미 있는 음은 모두 멜로디, 큰보표 따로 그리기를 0단계로).
-   0단계(큰보표 오선마다 자기 길이)는 끝남. 다음은 1단계(계산 `src/lib/accompany.js`: 피아노 패턴, 보이싱, 자동 고르기).
+   0단계(큰보표 오선마다 자기 길이), 1단계(계산 `src/lib/accompany.js`, 구현하며 바꾼 것은 기획 10장)는 끝남.
+   다음은 2단계(코드 모드 창 맨 아래 "반주" 줄: 패턴 고르기 + 만들기, 선택 구간 또는 곡 전체, 되돌리기 한 번).
    그 뒤 갈래 후보(사용자): 코드 리하모니제이션, 서버에서 곡의 코드 추출.
    - ~~원곡 같이 재생 1단계~~ (끝남, 2026-12-03. 위 "원곡 같이 재생", 테스트 `audioSync.test.mjs`, `sync.ui.test.cjs`).
      실제 곡(tab_song_box의 음원 + MIDI + .json)으로 귀로 확인은 아직 안 함.
