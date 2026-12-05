@@ -15,7 +15,7 @@ npx playwright install chromium
 ## 실행
 
 ```
-npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 47개 → 요약)
+npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 48개 → 요약)
 npm test -- keyboard grand   # 이름에 keyboard 또는 grand가 들어간 것만
 npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드를 안 고쳤을 때)
 ```
@@ -51,6 +51,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `placement.test.mjs` | 줄 자동 배치: 손 폭, 손 이동(예전 방식과 비교), 울리는 줄, 붙임줄, 7음 화음, 다시 배치해도 같음, 200마디 속도 |
 | `arrange.test.mjs` | 기타 편곡 1단계: 음역 맞추기(옥타브, 겹치면 하나로), 한 비트 4음, 넓은 손 모양, 베이스 옥타브 올리기, 멜로디 지키기, 붙임줄, 다시 정리해도 같음, 200마디 속도 |
 | `reduce.test.mjs` | 기타 편곡 2단계(솔로 편곡): 변환 옵션 검사, 트랙 지정은 그 원곡에서만, 자동 역할, 멜로디(큰 소리, 줄기), 베이스 리듬(강박·마디·박, 3/4), 화음(음이름 고르기, 멜로디 아래, 다시 치지 않기), 전체 흐름, 편집기 악보 → 원곡 모양(`scoreToSource`: 붙임줄·sustain·뮤트·박자 바뀜), 200마디 속도 |
+| `notation.test.mjs` | 오선보 칸 나누기: 마디 리듬(비트 길이)과 큰보표 오선마다의 리듬(sustain 반영, 같은 오선 다음 음·마디 끝에서 자름, 화음은 가장 긴 음, 빈 오선 쉼표) |
 | `midi.test.mjs` | MIDI 파일 읽기 (`fixtures/test_song.mid`, `broken.mid`를 새로 만들어 씀) |
 | `midiToScore.test.mjs` | MIDI → 피아노 악보 변환 (격자, 붙임줄, sustain, 박자 변화) |
 | `midiExport.test.mjs` | MIDI 내보내기(줄마다 채널) → 다시 읽기 → 기타/피아노 악보: 줄·뮤트·붙임줄·박자 유지, 보통 MIDI를 줄 정보로 오해하지 않음. 코드 기호 → marker 글자 → 원곡 코드 → 악보 (코드 이름이 아닌 글자는 버림) |
@@ -68,7 +69,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `theme.test.cjs` | 밝은/어두운 화면, 모드, 단축키 안내 |
 | `wrap.test.cjs` | 창 폭에 따른 툴바 두 줄 배치 |
 | `viewmode.test.cjs` | 오선보/둘 다/TAB 전환, 클릭, 진행 바, 큰 악보 편집 속도 |
-| `grand.test.cjs` | 큰보표, 나눔 음 |
+| `grand.test.cjs` | 큰보표, 나눔 음, 오선마다 자기 길이(온음표 화음 아래 4분음표, 빈 오선 온쉼표, TAB은 그대로), 오선보만 보기에서 커서가 박마다 오른쪽으로 |
 | `instrument.ui.test.cjs` | 기타/피아노 전환("그대로"를 골라 줄 배치만), 빨간 음 |
 | `blocked.test.cjs` | 막힌 입력은 커서 그대로 |
 | `clipboard.ui.test.cjs` | 입력 모드 Ctrl+C·X·V·D (Ctrl+C의 C가 건반으로 들어가지 않음) |

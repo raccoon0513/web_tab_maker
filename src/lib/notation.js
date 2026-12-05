@@ -3,7 +3,8 @@
 // 오선보는 두 가지 (notation 옵션)
 //   - 높은음 (grand: false): 기타 관례대로 높은음자리표 하나, 실제 소리보다 한 옥타브 높게 (음자리표 아래 8)
 //   - 큰보표 (grand: true): 피아노 악보처럼 높은음자리표 + 낮은음자리표, 실제 소리 높이 그대로.
-//       split 음 이상은 위 줄, 미만은 아래 줄. 한쪽 줄에 음이 없는 칸은 그 줄에 쉼표
+//       split 음 이상은 위 줄, 미만은 아래 줄. 두 오선은 각자 자기 음의 길이(sustain 포함)로 그림 (staffEvents),
+//       한쪽 줄에 음이 없는 구간은 그 줄에만 쉼표
 //   markUnplaced: 기타 악보에서 줄이 없는 음(기타로 칠 수 없음)을 빨간색으로. TAB에는 숫자가 없음
 //
 // 하는 일
@@ -57,22 +58,39 @@ export const splitDuration = (ticks) => {
   return parts;
 };
 
-// 마디 안의 칸: 비트(음)와 빈 구간(쉼표)을 시간순으로. 다음 비트와 겹치거나 마디를 넘는 길이는 잘라서 표시
-export const measureEvents = (measure) => {
+// 칸 나누기: notesOf(비트)가 음을 돌려주는 비트만 칸이 되고, 칸 길이는 lengthOf(비트, 그 음들).
+// 다음 칸과 겹치거나 마디를 넘는 길이는 잘라서 표시, 빈 구간은 쉼표
+const eventsOf = (measure, notesOf, lengthOf) => {
   const len = measureLength(measure);
-  const beats = measure.beats.filter((b) => b.notes.length > 0 && b.time < len).sort((a, b) => a.time - b.time);
+  const beats = measure.beats
+    .filter((b) => b.time < len)
+    .map((beat) => ({ beat, notes: notesOf(beat) }))
+    .filter((x) => x.notes.length > 0)
+    .sort((a, b) => a.beat.time - b.beat.time);
   const events = [];
   let t = 0;
-  beats.forEach((beat, i) => {
+  beats.forEach(({ beat, notes }, i) => {
     if (beat.time > t) events.push({ kind: 'rest', time: t, ticks: beat.time - t });
-    const next = i + 1 < beats.length ? beats.at(i + 1).time : len;
-    const end = Math.min(beat.time + beat.duration, next, len);
+    const next = i + 1 < beats.length ? beats.at(i + 1).beat.time : len;
+    const end = Math.min(beat.time + lengthOf(beat, notes), next, len);
     events.push({ kind: 'note', time: beat.time, ticks: Math.max(end - beat.time, 1), beat });
     t = Math.max(t, end);
   });
   if (t < len) events.push({ kind: 'rest', time: t, ticks: len - t });
   return events;
 };
+
+// 마디 안의 칸: 비트(음)와 빈 구간(쉼표)을 시간순으로. 칸 길이는 비트 길이
+export const measureEvents = (measure) => eventsOf(measure, (b) => b.notes, (b) => b.duration);
+
+// 큰보표 오선 하나의 칸 (ACCOMP_PLAN.md 6장): 이 오선에 오는 음(accepts)이 있는 비트만 보고,
+// 칸 길이 = 그 음들의 실제 길이(sustain, 없으면 비트 길이) 중 가장 긴 것. 같은 오선의 다음 음이나 마디 끝에서 자름.
+// 그래서 왼손이 온음표로 누르고 오른손이 4분음표로 움직여도 아래 오선은 온음표 하나
+export const staffEvents = (measure, accepts) => eventsOf(
+  measure,
+  (b) => b.notes.filter(accepts),
+  (b, notes) => Math.max(...notes.map((n) => n.sustain || b.duration)),
+);
 
 // --- 음높이 → 오선보 위치 ---
 
@@ -153,47 +171,74 @@ const buildMeasure = (measure, mIndex, view, tieInfo, notation) => {
   const events = measureEvents(measure);
   const specs = showStaff ? staffSpecs(notation) : [];
 
-  // 오선마다 따로: 음표, 마디 안 붙임줄, 다음/앞 마디와 잇는 붙임줄
-  const staffs = specs.map((spec) => ({ spec, notes: [], ties: [], tieStarts: [], tieEnds: [], unplaced: [], moved: [] }));
+  // 오선마다 따로: 음표, 마디 안 붙임줄, 다음/앞 마디와 잇는 붙임줄, 칸 시작 시각 → 첫 음표(좌표용)
+  const staffs = specs.map((spec) => ({ spec, notes: [], ties: [], tieStarts: [], tieEnds: [], unplaced: [], moved: [], firstAt: new Map() }));
   const tabNotes = [];
   const eventGeom = [];
 
-  // 통째로 빈 마디는 박자와 상관없이 온쉼표 하나 (악보 관례)
-  const wholeMeasureRest = events.length === 1 && events[0].kind === 'rest';
+  // 칸 하나를 기호 조각으로. 통째로 빈 마디(오선)는 박자와 상관없이 온쉼표 하나 (악보 관례)
+  const isWholeRest = (evs) => evs.length === 1 && evs[0].kind === 'rest';
+  const partsOf = (evs, ev) => (isWholeRest(evs) ? [{ ticks: ev.ticks, code: 'w', dots: 0 }] : splitDuration(ev.ticks));
+  const tieOf = (ev) => (ev.kind === 'note' && ev.beat.tieId ? tieInfo[`${mIndex}-${ev.time}`] : null);
+  const sortedNotes = (ev) => (ev.kind === 'note' ? [...ev.beat.notes].sort((a, b) => soundingPitch(a) - soundingPitch(b)) : []);
 
-  events.forEach((ev) => {
-    const parts = wholeMeasureRest ? [{ ticks: ev.ticks, code: 'w', dots: 0 }] : splitDuration(ev.ticks);
-    const tie = ev.kind === 'note' && ev.beat.tieId ? tieInfo[`${mIndex}-${ev.time}`] : null;
-    const isContinuation = !!(tie && tie.hasPrev);
-    const notes = ev.kind === 'note' ? [...ev.beat.notes].sort((a, b) => soundingPitch(a) - soundingPitch(b)) : [];
-
-    // 이 칸에서 오선마다 맡을 음 (없으면 그 오선은 쉼표)
-    const perStaff = staffs.map((st) => {
-      const mine = notes.filter((n) => st.spec.accepts(soundingPitch(n)));
-      return { st, mine, keys: mine.map((n) => vexKey(st.spec.written(soundingPitch(n))) + (n.mute ? '/x2' : '')), first: null, prev: null };
-    });
-
-    parts.forEach((part, pi) => {
-      perStaff.forEach((ps) => {
-        const { spec } = ps.st;
-        const rest = ps.mine.length === 0;
+  // 오선보: 큰보표는 오선마다 자기 리듬(staffEvents), 높은음 오선 하나는 마디 리듬(events) 그대로
+  staffs.forEach((st) => {
+    const { spec } = st;
+    const accepts = (n) => spec.accepts(soundingPitch(n));
+    const evs = notation.grand ? staffEvents(measure, accepts) : events;
+    const wholeRest = isWholeRest(evs);
+    evs.forEach((ev) => {
+      // 이 칸에서 이 오선이 맡을 음 (없으면 쉼표)
+      const mine = sortedNotes(ev).filter(accepts);
+      const keys = mine.map((n) => vexKey(spec.written(soundingPitch(n))) + (n.mute ? '/x2' : ''));
+      const idx = keys.map((_, k) => k);
+      const rest = mine.length === 0;
+      let first = null;
+      let prev = null;
+      partsOf(evs, ev).forEach((part) => {
         const note = rest
-          ? new StaveNote({ clef: spec.clef, keys: [wholeMeasureRest ? spec.wholeRest : spec.rest], duration: `${part.code}r`, dots: part.dots, alignCenter: wholeMeasureRest })
-          : new StaveNote({ clef: spec.clef, keys: ps.keys, duration: part.code, dots: part.dots, autoStem: true });
+          ? new StaveNote({ clef: spec.clef, keys: [wholeRest ? spec.wholeRest : spec.rest], duration: `${part.code}r`, dots: part.dots, alignCenter: wholeRest })
+          : new StaveNote({ clef: spec.clef, keys, duration: part.code, dots: part.dots, autoStem: true });
         if (part.dots) Dot.buildAndAttach([note], { all: true });
         // 편곡이 옥타브를 옮긴 음(from): 보라색, 기타로 칠 수 없는 음: 빨간색 (색은 테마에서 읽어야 하므로 draw에서 칠함)
-        if (!rest) ps.mine.forEach((n, k) => { if (n.from != null) ps.st.moved.push({ note, index: k }); });
+        if (!rest) mine.forEach((n, k) => { if (n.from != null) st.moved.push({ note, index: k }); });
         if (!rest && notation.markUnplaced) {
-          ps.mine.forEach((n, k) => { if (n.string == null) ps.st.unplaced.push({ note, index: k }); });
+          mine.forEach((n, k) => { if (n.string == null) st.unplaced.push({ note, index: k }); });
         }
-        ps.st.notes.push(note);
-        if (ps.prev && !rest) {
-          const idx = ps.keys.map((_, k) => k);
-          ps.st.ties.push({ firstNote: ps.prev, lastNote: note, firstIndexes: idx, lastIndexes: idx });
-        }
-        if (pi === 0) ps.first = note;
-        ps.prev = note;
+        st.notes.push(note);
+        if (prev && !rest) st.ties.push({ firstNote: prev, lastNote: note, firstIndexes: idx, lastIndexes: idx });
+        if (!first) first = note;
+        prev = note;
       });
+      st.firstAt.set(ev.time, first);
+      const tie = tieOf(ev);
+      if (tie && !rest) {
+        if (tie.hasNext) st.tieStarts.push({ tieId: ev.beat.tieId, note: prev, indexes: idx });
+        if (tie.hasPrev) st.tieEnds.push({ tieId: ev.beat.tieId, note: first, indexes: idx });
+      }
+    });
+  });
+
+  // 큰보표를 오선보만 볼 때: 마디 리듬의 보이지 않는 칸. 두 오선 어디에도 그 시각에 시작하는 기호가 없는 칸(쉼표 자리)의
+  // x를 잡는 데만 씀 (배치에만 넣고 그리지 않음). TAB이 보이면 TAB이 이 일을 함
+  const useMarker = notation.grand && showStaff && !showTab;
+  const markerNotes = [];
+
+  events.forEach((ev) => {
+    const parts = partsOf(events, ev);
+    const tie = tieOf(ev);
+    const isContinuation = !!(tie && tie.hasPrev);
+    const notes = sortedNotes(ev);
+    let tabFirst = null;
+    let markerFirst = null;
+
+    parts.forEach((part, pi) => {
+      if (useMarker) {
+        const g = new GhostNote({ duration: part.code, dots: part.dots });
+        markerNotes.push(g);
+        if (pi === 0) markerFirst = g;
+      }
       if (showTab) {
         let tabNote;
         const placed = notes.filter((n) => n.string != null);
@@ -210,22 +255,16 @@ const buildMeasure = (measure, mIndex, view, tieInfo, notation) => {
           if (pi > 0 || isContinuation) tabNote.setGhost(true);
         }
         tabNotes.push(tabNote);
+        if (pi === 0) tabFirst = tabNote;
       }
     });
 
-    // 편집용: 칸의 첫 조각. 음마다 어느 오선에 있는지 기억 (좌표 계산용)
+    // 편집용: 음마다 어느 오선에 있는지, 칸의 x를 잡을 기호 (이 시각에 시작하는 오선 기호, 음이 있는 오선 먼저.
+    // 없으면 보이지 않는 칸. 같은 시각의 기호는 VexFlow가 같은 x에 둠)
     const noteStaff = notes.map((n) => staffs.findIndex((st) => st.spec.accepts(soundingPitch(n))));
-    const staffNoteForX = (perStaff.find((ps) => ps.mine.length > 0) || perStaff[0])?.first || null;
-    eventGeom.push({ time: ev.time, kind: ev.kind, notes, noteStaff, staffNote: staffNoteForX, tabNote: showTab ? tabNotes.at(tabNotes.length - parts.length) : null });
-
-    if (tie && ev.kind === 'note') {
-      perStaff.forEach((ps) => {
-        if (ps.mine.length === 0) return;
-        const idx = ps.keys.map((_, k) => k);
-        if (tie.hasNext) ps.st.tieStarts.push({ tieId: ev.beat.tieId, note: ps.prev, indexes: idx });
-        if (tie.hasPrev) ps.st.tieEnds.push({ tieId: ev.beat.tieId, note: ps.first, indexes: idx });
-      });
-    }
+    const order = [...staffs.filter((_, k) => noteStaff.includes(k)), ...staffs];
+    const staffNote = order.map((st) => st.firstAt.get(ev.time)).find(Boolean) || markerFirst;
+    eventGeom.push({ time: ev.time, kind: ev.kind, notes, noteStaff, staffNote, tabNote: tabFirst });
   });
 
   const makeVoice = (tickables) => new Voice({ numBeats: ts.num, beatValue: ts.den }).setMode(Voice.Mode.SOFT).addTickables(tickables);
@@ -240,13 +279,15 @@ const buildMeasure = (measure, mIndex, view, tieInfo, notation) => {
     ? Beam.generateBeams(tabNotes.filter((n) => n instanceof TabNote), { groups: beamGroups, stemDirection: -1 })
     : [];
 
-  const voices = [...staffs.map((st) => st.voice), tabVoice].filter(Boolean);
+  const markerVoice = useMarker ? makeVoice(markerNotes) : null;
+
+  const voices = [...staffs.map((st) => st.voice), tabVoice, markerVoice].filter(Boolean);
   const formatter = new Formatter();
   voices.forEach((v) => formatter.joinVoices([v]));
   const minWidth = formatter.preCalculateMinTotalWidth(voices);
 
   return {
-    mIndex, measure, ts, events, eventGeom, staffs, tabVoice, voices, formatter, tabBeams, minWidth,
+    mIndex, measure, ts, events, eventGeom, staffs, tabVoice, markerVoice, voices, formatter, tabBeams, minWidth,
   };
 };
 
@@ -402,6 +443,7 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
 
       b.staffs.forEach((st, k) => st.voice.getTickables().forEach((n) => n.setStave(staves[k])));
       if (b.tabVoice) b.tabVoice.getTickables().forEach((n) => n.setStave(tabStave));
+      if (b.markerVoice) b.markerVoice.getTickables().forEach((n) => n.setStave(staves[0]));
 
       // 큰보표: 줄 첫머리에 중괄호와 왼쪽 세로줄, 마디 끝 세로줄은 두 오선을 이어서
       const connectors = [];

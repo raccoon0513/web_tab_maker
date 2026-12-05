@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 47개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 48개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -49,7 +49,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/chordShapes.js` | 기타 코드 모양 계산 `guitarShapes`: 개방 코드, 6·5·4번 줄 근음 모양(손 폭 4프렛), 모양 → 음 `shapeNotes`, 악보 운지 → 모양 `shapeFromNotes`·`shapeFromFrets` |
 | `src/components/GuitarSwitchDialog.jsx` | 피아노 → 기타로 바꿀 때 묻는 창 (그대로 / 칠 수 있게 / 솔로 편곡) |
 | `src/lib/scoreNotes.js` | 악보 → 음 목록(시작·끝 tick, 채널) `scoreToNoteEvents`. MIDI 내보내기와 솔로 편곡이 같이 씀 (MIDI 라이브러리를 부르지 않게 따로 둠) |
-| `src/lib/notation.js` | 악보 그리기 (VexFlow): 오선보·큰보표·TAB, 줄 나누기, 줄 단위 캐시 |
+| `src/lib/notation.js` | 악보 그리기 (VexFlow): 오선보·큰보표(오선마다 자기 길이)·TAB, 줄 나누기, 줄 단위 캐시 |
 | `src/components/ScoreView.jsx` | 악보 화면. VexFlow 그림 위에 커서·선택·클릭용 SVG를 겹침 |
 | `src/lib/tutorial.js`, `src/components/PianoRoll.jsx` | 튜토(Synthesia식 떨어지는 막대) 계산과 화면 (canvas) |
 | `src/components/KeyboardPanel.jsx` | 아래 화면 건반 + 옥타브 바 (입력 모드에서만) |
@@ -123,6 +123,10 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 - 보기: 오선보 / 둘 다 / TAB / 튜토. 피아노는 오선보만.
 - 오선보 종류(기타만 고름): 높은음(기타 관례, 한 옥타브 높여 적음, 음자리표 아래 8) / 큰보표(실제 소리 높이).
   큰보표는 "나눔" 음(C2~C5, 기본 C4) 이상이 위 줄.
+  큰보표의 두 오선은 각자 자기 음의 길이로 그림(`staffEvents`, 2026-12-05 `ACCOMP_PLAN.md` 6장): 칸 길이 = 그 오선 음들의 실제 길이
+  (sustain, 없으면 비트 길이) 중 가장 긴 것, 같은 오선의 다음 음이나 마디 끝에서 자름. 그래서 왼손 온음표 화음 아래로 오른손이 움직여도
+  아래 오선은 온음표 하나, 한쪽 오선이 빈 마디는 그 오선에 온쉼표 하나. TAB과 편집 좌표(커서, 클릭)는 두 오선을 합친 리듬 그대로.
+  기타 오선보(높은음 하나)는 예전대로 비트 길이 (사용자 결정, 이번엔 큰보표만).
 - 튜토: **악보 기준**(MIDI 원곡 아님). 악보 BPM으로 재생, 커서 마디에서 시작, 악보로 돌아가면 튜토에서 보던 마디로 커서 이동.
   원곡 같이 재생이 켜져 있으면 악보 BPM 대신 원곡 시각 (아래 "원곡 같이 재생").
   건반 범위는 곡에서 쓰는 음에 맞춰 바뀜 (사용자가 이 방식을 원함). 손·트랙 구분 없이 한 색. 편집 키는 막힘.
@@ -306,7 +310,8 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 
 ## 알려진 한계
 
-- 길게 누른 음 위로 다른 음이 지나가면 오선보에는 다음 음까지만 그려짐 (여러 성부 미지원).
+- 한 오선 안에서 길게 누른 음 위로 다른 음이 지나가면 다음 음까지만 그려짐 (한 오선 안 여러 성부 미지원).
+  큰보표의 위·아래 오선끼리는 각자 길이로 그려짐. 기타 오선보(높은음 하나)는 sustain을 그림에 반영하지 않음.
 - TAB만 보기에서 점음표의 점, 셋잇단 표시 없음. 셋잇단 입력·변환 없음.
 - 악보는 BPM 하나 (곡 중간 템포 변화 없음).
 - 줄 배치만(`assignStrings`, 악기 전환 "그대로")은 음을 바꾸지 않음: E2 아래 음, 7음 이상 화음, 다른 방법이 없는 넓은 손 모양은 그대로.
@@ -343,6 +348,10 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 5. **노래 → MIDI 변환 서버 연결**: 변환 로직은 비공개 저장소 `raccoon0513/web_tab_server`(폴더 `../web_tab_server`)로 분리함.
    시연 때만 학교 GPU PC에서 켜는 서버. 사이트에 노래 올리기 → 진행 표시 → 결과를 원곡 패널로, 트랙별 분리 소리 미리듣기 예정.
    지금은 그 도구가 만든 `.mid`를 "MIDI 가져오기"로 연다. 자세한 것은 그 저장소의 CLAUDE.md.
+6. **반주 만들기 (진행 중, 2026-12-05 사용자 결정 "1 반주법부터")**: 코드와 멜로디(없으면 코드만)를 보고 휴리스틱으로 반주를 더함.
+   기획 `ACCOMP_PLAN.md` (정한 것: 버튼은 코드 모드 창 안, 피아노 먼저, 이미 있는 음은 모두 멜로디, 큰보표 따로 그리기를 0단계로).
+   0단계(큰보표 오선마다 자기 길이)는 끝남. 다음은 1단계(계산 `src/lib/accompany.js`: 피아노 패턴, 보이싱, 자동 고르기).
+   그 뒤 갈래 후보(사용자): 코드 리하모니제이션, 서버에서 곡의 코드 추출.
    - ~~원곡 같이 재생 1단계~~ (끝남, 2026-12-03. 위 "원곡 같이 재생", 테스트 `audioSync.test.mjs`, `sync.ui.test.cjs`).
      실제 곡(tab_song_box의 음원 + MIDI + .json)으로 귀로 확인은 아직 안 함.
      ~~튜토에서도 원곡~~ (끝남, 2026-12-04). 다음 후보: 소리 파일을 브라우저에 저장(IndexedDB), 연습용 재생 속도(원곡은 음높이 유지), 박 번호 대신 편집을 따라가는 맞춤.
