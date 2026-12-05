@@ -13,7 +13,7 @@ git checkout week1-midi-import
 git pull
 npm install
 npx playwright install chromium
-npm test        # 46개 모두 통과해야 정상 (빌드 → 미리보기 서버 → Playwright)
+npm test        # 47개 모두 통과해야 정상 (빌드 → 미리보기 서버 → Playwright)
 npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ```
 
@@ -24,7 +24,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ## 2. 먼저 읽을 것
 
 1. `CLAUDE.md`: 작업 규칙, 지금까지 정한 기능, 데이터 형식, 함정, 다음 할 일
-2. `tests/README.md`: 테스트 46개가 각각 무엇을 확인하는지
+2. `tests/README.md`: 테스트 47개가 각각 무엇을 확인하는지
 3. `src/index.css` 맨 위 **화면 목차**: 화면 부분 = 클래스 이름
 
 ## 3. 꼭 지킬 작업 규칙 (사용자가 정한 것, 요약)
@@ -71,7 +71,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 
 ## 5. 지금 상태
 
-- 작업 트리 깨끗함. 테스트 46개 통과.
+- 작업 트리 깨끗함. 테스트 47개 통과.
 - **기타 편곡 1·2단계 끝** (솔로 핑거스타일). 실제 곡에서 찾은 다음 개선 후보(멜로디 옥타브 내리기, 피아노 줄기 보완)는 `CLAUDE.md` 다음 할 일 3번.
 - 시험용 실제 곡 MIDI는 사용자가 따로 보관한다 (이 저장소에는 없음, 공개 저장소라 곡 이름도 적지 않음). 사이트 "MIDI 가져오기"로 열어 봄.
 - **배포됨 (2026-12-05)**: `93cdb49`(코드 모드 0~5단계, 문서 정리)까지 사이트에 있다 (gh-pages `ad4c26c`, https://raccoon0513.github.io/web_tab_maker/).
@@ -79,6 +79,9 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
   그 명령에만 `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`/`GIT_COMMITTER_NAME`/`GIT_COMMITTER_EMAIL` 환경 변수를 붙여 실행한다.
 - **코드 모드 0~5단계 끝 (2026-12-05)**: `CHORD_MODE_PLAN.md` 12장 순서대로 단계마다 커밋. 자동 테스트와 스크린샷으로만 확인했고,
   사용자가 직접 써 보지는 않았다. 기타 모양 계산 결과(특히 두 번째 이후 모양)가 어색하면 `chordShapes.js` 점수를 고칠 것.
+- **코드 창 다듬기 (2026-12-05, 배포 뒤 사용자 피드백, 아직 배포 안 함)**: 악보 클릭은 넣지 않고 그 열의 코드를 알아봄(기타는 그 운지),
+  창의 목록도 끌어다 놓기, 마지막 마디 뒤 빈 곳이면 마디를 붙임, 퀀타이즈를 창 안으로, 종류 열 maj·min·묶음 이름 없앰, 켜진 토글은 강조색.
+  자세한 것은 `CLAUDE.md` "코드 모드".
 - **원곡 같이 재생**: 테스트(만든 소리와 .json)와 실제 곡 자동 확인(tab_song_box 두 곡, 예약 시각 오차 0ms, 튜토 포함)은 통과.
   2026-12-04 사용자가 실제 곡으로 써 보고 "잘 되네"라고 함 (악보 화면). 튜토도 같은 날 사용자가 확인함 ("좋아").
   같은 날 사용자 브라우저에서 mp3를 고르면 반응이 없던 일이 있었는데, 여는 과정을 보이게 고친(`10c971e`) 뒤 다시 하니 열림 (원인은 모름).
@@ -121,4 +124,4 @@ Guitar Pro와 비교한 남은 차이(사용자와 정리한 것): 주법 기호
 
 ## 9. 새 세션의 첫 메시지 예시
 
-> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 46개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.
+> HANDOFF.md와 CLAUDE.md를 읽고 지금 상태를 짧게 정리해 줘. `npm test`로 47개가 통과하는지 확인하고, 다음 할 일 후보 중 무엇을 할지 나한테 물어봐 줘.

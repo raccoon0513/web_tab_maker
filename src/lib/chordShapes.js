@@ -180,6 +180,35 @@ export const shapeNotes = (shape, tuning = STANDARD_TUNING) => [6, 5, 4, 3, 2, 1
   .filter((s) => shape.frets[s] != null)
   .map((s) => ({ pitch: tuning[s] + shape.frets[s], string: s }));
 
+// 줄별 프렛 { 1~6: 프렛 또는 null }로 만든 모양 (악보에 적힌 운지). 맨 아래 음의 줄이 근음 줄 자리.
+// key는 'custom:x32010', custom = true. 치는 줄이 없거나 프렛이 이상하면 null
+export const shapeFromFrets = (frets, tuning = STANDARD_TUNING) => {
+  if (!frets || typeof frets !== 'object') return null;
+  const clean = { 1: null, 2: null, 3: null, 4: null, 5: null, 6: null };
+  for (let s = 1; s <= 6; s += 1) {
+    const f = frets[s];
+    if (f == null) continue;
+    if (!Number.isInteger(f) || f < 0 || f > 24) return null;
+    clean[s] = f;
+  }
+  const sounding = [6, 5, 4, 3, 2, 1].filter((s) => clean[s] != null);
+  if (sounding.length === 0) return null;
+  const bs = sounding[0];
+  const sh = makeShape(clean, bs, clean[bs], false, tuning);
+  return { ...sh, key: `custom:${sh.pattern}`, label: '악보 운지', custom: true };
+};
+
+// 악보 한 열의 음(줄이 있는 음, 뮤트는 치지 않는 줄)으로 만든 모양. 줄 없는 음이 있거나 치는 음이 없으면 null
+export const shapeFromNotes = (notes, tuning = STANDARD_TUNING) => {
+  const frets = {};
+  for (const n of notes) {
+    if (n.mute) continue;
+    if (n.string == null || n.pitch == null) return null;
+    frets[n.string] = n.pitch - tuning[n.string];
+  }
+  return shapeFromFrets(frets, tuning);
+};
+
 // 음 목록 [{ string, pitch }]이 이 모양과 같은 줄·높이인지
 export const sameShapeNotes = (shape, notes, tuning = STANDARD_TUNING) => {
   const want = shapeNotes(shape, tuning).map((n) => `${n.string}:${n.pitch}`).sort();

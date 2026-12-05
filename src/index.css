@@ -10,7 +10,6 @@
        .toolbar-break          도구 줄을 두 줄로 나누는 자리
        .tool-group             도구 묶음 하나 (아래 id로 구분)
          #toolbar-modes          입력 / 선택 / TAB 입력 / 코드
-         #toolbar-chord          코드 퀀타이즈 선택 상자(.chord-quantize, 코드 모드에서만)
          #toolbar-playback       재생, 녹음, 정지, 메트로놈
          #toolbar-tempo          BPM, 박자 (.time-sig-slash = 분자/분모 사이 /)
          #toolbar-edit-length    1박으로, 다음 노트까지 (선택 모드)
@@ -56,17 +55,19 @@
            .select-marquee         선택 모드에서 끌어서 만드는 네모 (걸린 음이 선택됨)
            .playhead               재생 위치 세로선
      .chord-panel            코드 모드 오른쪽 창 (도구 줄과 상태 줄 사이에 붙어 있음)
-       .chord-panel-top        윗줄: .chord-panel-info(.chord-search 검색칸, .chord-current 지금 코드 이름,
-                               .chord-symbol-only "코드 표기만" 토글) + .chord-picture 코드 그림(끌어서 악보에 놓기,
+       .chord-panel-top        윗줄: .chord-panel-info(.chord-current 지금 코드 이름, .chord-search 검색칸,
+                               .chord-quantize-row 퀀타이즈(.chord-quantize 선택 상자), .chord-symbol-only "코드 표기만" 토글)
+                               + .chord-picture 코드 그림(끌어서 악보에 놓기,
                                .chord-picture-staff 작은 오선보(피아노), .chord-box 기타 코드 그림:
                                .chord-box-nut 너트, .chord-box-fret 시작 프렛 "3fr", .chord-box-mark o/x, .chord-box-dot 누르는 자리)
        .chord-panel-lists      아랫줄: .chord-list 열(.chord-roots 근음, .chord-qualities 종류, .chord-shapes 기타 모양).
-                               .chord-item 고르는 줄 하나, .chord-group-label 종류 묶음 이름, .chord-list-empty 검색에 맞는 종류 없음,
+                               .chord-item 고르는 줄 하나(끌어서 악보에 놓기도 됨), .chord-list-empty 검색에 맞는 종류 없음,
                                .chord-shape-item 모양 하나(.chord-shape-label "5번 줄 3프렛", .chord-shape-pattern 운지 x32010)
      .statusbar              아래쪽 상태 줄 + 건반
        .status-row             상태 줄
          .status-cell            칸 하나 (.length-cell = 입력 길이 버튼 칸, .range-cell = 선택 구간 길이,
-                                 .advance-toggle = TAB 입력 자동 전진 버튼, 같은 모양의 켜고 끄는 버튼에도 씀.
+                                 .advance-toggle = TAB 입력 자동 전진 버튼, 같은 모양의 켜고 끄는 버튼에도 씀
+                                 (켬 = 강조색 바탕, 끔 = 테두리만).
                                  .keyboard-input-toggle = 입력 모드 "컴퓨터 건반" 버튼, Alt+K,
                                  .chord-follow-toggle = 입력·TAB 입력·코드 모드 "코드 같이" 버튼)
          .status-message         오른쪽 안내 문구
@@ -201,7 +202,10 @@ body {
 }
 .tool-button:hover:not(:disabled) { background: var(--chrome-2); border-color: var(--line); }
 .tool-button:disabled { color: var(--muted); opacity: 0.45; cursor: default; }
-.tool-button[aria-pressed='true'] { background: var(--chrome-2); border-color: var(--line); }
+/* 켜고 끄는 버튼(메트로놈, 자동 전진, 컴퓨터 건반, 코드 같이, 코드 표기만): 켜진 것은 강조색 바탕으로 또렷하게 */
+.tool-button[aria-pressed='true'],
+.tool-button[aria-pressed='true']:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.tool-button.advance-toggle { border-color: var(--line); }
 .tool-button.is-recording { color: var(--play); }
 .tool-button.is-recording svg { animation: rec-blink 1s steps(2, start) infinite; }
 .tool-button svg { display: block; }
@@ -338,6 +342,8 @@ body {
 .chord-search { width: 100%; box-sizing: border-box; padding: 0 6px; }
 .chord-current { font-size: 20px; font-weight: 700; line-height: 26px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chord-symbol-only { align-self: flex-start; }
+.chord-quantize-row { display: flex; align-items: center; gap: 6px; }
+.chord-quantize-row .chord-quantize { flex: 1; min-width: 0; }
 .chord-picture {
   flex: none;
   width: 116px;
@@ -359,7 +365,6 @@ body {
   border-right: 1px solid var(--line);
 }
 .chord-list:last-child { border-right: 0; }
-.chord-quality-row { display: flex; flex-direction: column; }
 .chord-item {
   padding: 3px 8px;
   border: 0;
@@ -372,7 +377,6 @@ body {
 }
 .chord-item:hover { background: var(--chrome-2); }
 .chord-item[aria-pressed='true'] { background: var(--accent); color: var(--accent-text); }
-.chord-group-label { padding: 6px 8px 2px; font-size: 11px; color: var(--muted); }
 .chord-box { display: block; }
 .chord-roots { flex: 0 0 70px; }
 .chord-qualities { flex: 0 0 78px; }

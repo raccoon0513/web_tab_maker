@@ -67,10 +67,11 @@ export const transposeChord = (chord, semis) => {
 // --- 종류 ---
 // suffix: 악보에 적는 글자 (C 뒤에 붙음). intervals: 근음에서 반음 수 (기본형, 낮은 음부터)
 // degrees: 각 음이 근음에서 몇 도인지 (음이름 쓰기용: dim7의 9반음은 6도가 아니라 7도 = Bbb)
-// group: 코드 창 종류 열의 묶음. 순서 = 열에 보이는 순서 (CHORD_MODE_PLAN.md 2-3)
+// group: 종류의 묶음 (CHORD_MODE_PLAN.md 2-3). 순서 = 코드 창 종류 열에 보이는 순서
+// label: 종류 열에만 쓰는 글자 (없으면 suffix). 메이저·마이너 3화음은 maj, min (악보 기호는 C, Cm 그대로)
 export const QUALITIES = [
-  { id: 'maj', suffix: '', label: '(메이저)', intervals: [0, 4, 7], degrees: [1, 3, 5], group: '3화음' },
-  { id: 'm', suffix: 'm', intervals: [0, 3, 7], degrees: [1, 3, 5], group: '3화음' },
+  { id: 'maj', suffix: '', label: 'maj', intervals: [0, 4, 7], degrees: [1, 3, 5], group: '3화음' },
+  { id: 'm', suffix: 'm', label: 'min', intervals: [0, 3, 7], degrees: [1, 3, 5], group: '3화음' },
   { id: 'sus4', suffix: 'sus4', intervals: [0, 5, 7], degrees: [1, 4, 5], group: '3화음' },
   { id: 'sus2', suffix: 'sus2', intervals: [0, 2, 7], degrees: [1, 2, 5], group: '3화음' },
   { id: 'dim', suffix: 'dim', intervals: [0, 3, 6], degrees: [1, 3, 5], group: '3화음' },
@@ -104,10 +105,13 @@ export const NC = 'NC';
 const QUALITY_BY_ID = new Map(QUALITIES.map((q) => [q.id, q]));
 
 // 검색칸에 종류만 쳤을 때 (M, m7, sus, maj) 보여 줄 종류: 악보 표기가 그 글자로 시작하는 것,
-// 또는 낱말 별칭(maj, min, dim, sus, add)이 그 글자로 시작하는 것. 순서는 QUALITIES 그대로
+// 그 글자 자체가 별칭인 것(M = 메이저, - = 마이너), 낱말 별칭(maj, min, dim, sus, add)이 그 글자로 시작하는 것.
+// 순서는 QUALITIES 그대로
 export const qualitiesMatching = (text) => {
   const ids = new Set();
   QUALITIES.forEach((q) => { if (q.suffix.startsWith(text)) ids.add(q.id); });
+  const exact = parseQuality(text);
+  if (exact) ids.add(exact);
   const lower = text.toLowerCase();
   if (/^[a-z]{2,}/i.test(text)) {
     Object.entries(QUALITY_ALIASES).forEach(([alias, id]) => { if (/^[a-z]{2,}/i.test(alias) && alias.toLowerCase().startsWith(lower)) ids.add(id); });
@@ -262,6 +266,47 @@ export const withBassPc = (chord, pc) => {
   if (p === pitchClassOf(chord.root)) return rest;
   if (bass && pitchClassOf(bass) === p) return chord;
   return { ...rest, bass: chordToneName(chord, p) };
+};
+
+// --- 음에서 코드 알아보기 (코드 모드에서 악보의 한 열을 클릭할 때) ---
+// pitches = MIDI 번호들, 맨 아래 음 = 베이스. 근음은 꼭 있어야 하고, 완전5도(3도가 있는 코드만. sus는 5도가 있어야 함)와
+// 11·13 코드의 9도는 없어도 됨.
+// 베이스가 구성음이면 전위(C/E), 아니면 베이스를 뺀 나머지로 보고 슬래시 코드(C/D).
+// 후보가 여럿이면 빠진 음이 적은 것, 슬래시가 아닌 것, 종류 표에서 앞의 것(간단한 것): C E G A는 베이스가 C면 C6, A면 Am7.
+// 알아볼 수 없으면 null (음 이름이 하나뿐이거나 맞는 종류가 없을 때, 예: C G)
+export const recognizeChord = (pitches) => {
+  const ps = pitches.filter((p) => Number.isFinite(p));
+  if (ps.length === 0) return null;
+  const pcOf = (p) => ((p % 12) + 12) % 12;
+  const bassPc = pcOf(Math.min(...ps));
+  const pcs = new Set(ps.map(pcOf));
+  if (pcs.size < 2) return null;
+  let best = null;
+  for (let rootPc = 0; rootPc < 12; rootPc += 1) {
+    if (!pcs.has(rootPc)) continue;
+    QUALITIES.forEach((q, qi) => {
+      if (q.id === NC) return;
+      const tones = new Map(); // pc → 빼도 되는 음인지
+      const hasThird = q.intervals.includes(3) || q.intervals.includes(4);
+      q.intervals.forEach((iv) => {
+        const optional = (iv === 7 && hasThird) || (iv === 14 && ['11', 'm11', '13'].includes(q.id));
+        const pc = (rootPc + iv) % 12;
+        tones.set(pc, (tones.has(pc) ? tones.get(pc) : true) && optional);
+      });
+      const bassOutside = !tones.has(bassPc);
+      if ([...pcs].some((pc) => !(bassOutside && pc === bassPc) && !tones.has(pc))) return;
+      let missing = 0;
+      for (const [pc, optional] of tones) {
+        if (pcs.has(pc)) continue;
+        if (!optional) return;
+        missing += 1;
+      }
+      const score = missing * 4 + (bassPc !== rootPc ? 2 : 0) + (bassOutside ? 3 : 0) + qi * 0.01;
+      if (!best || score < best.score) best = { score, rootPc, quality: q.id };
+    });
+  }
+  if (!best) return null;
+  return withBassPc({ root: defaultNoteName(best.rootPc), quality: best.quality }, bassPc);
 };
 
 // --- 코드 퀀타이즈 (넣는 자리의 단위) ---

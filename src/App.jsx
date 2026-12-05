@@ -41,9 +41,10 @@ import {
   chordsOf, chordName, chordAt, setChordAt, flattenChords, layoutChords, transposeChord, ROOT_CHOICES, NC,
   CHORD_QUANTIZE, DEFAULT_CHORD_QUANTIZE, chordUnitTicks, effectiveQuantize, halfMeasureAllowed,
   followDelete, followDuplicate, copyChords, pasteChords, chordPitches, pitchClassOf, withBassPc,
+  recognizeChord, defaultNoteName,
 } from './lib/chords';
-import { guitarShapes, shapeNotes, sameShapeNotes } from './lib/chordShapes';
-import ChordPanel, { CHORD_PANEL_WIDTH } from './components/ChordPanel';
+import { guitarShapes, shapeNotes, sameShapeNotes, shapeFromNotes, shapeFromFrets } from './lib/chordShapes';
+import ChordPanel, { CHORD_PANEL_WIDTH, CHORD_DRAG_TYPE } from './components/ChordPanel';
 
 // --- 상수 모음 ---
 const DEFAULT_BPM = 120;
@@ -131,7 +132,7 @@ const MODE_HINTS = {
   INPUT: '건반으로 음 입력, Ctrl+←→ 옥타브',
   SELECT: '↑↓ 음정, Ctrl+↑↓ 줄 이동, -/= 길이',
   TAB: '숫자 = 프렛, ↑↓ 줄, X 뮤트',
-  CHORD: '근음 Z~/ Q~P, 넣기 Enter·클릭, 기호 클릭 → Delete·↑↓',
+  CHORD: '근음 Z~/ Q~P, 넣기 Enter·끌어다 놓기, 열 클릭 = 그 열의 코드, 기호 클릭 → Delete·↑↓',
 };
 // 코드 모드: 넣는 자리 단위(코드 퀀타이즈), "코드 표기만" 토글. 브라우저에 기억
 const CHORD_QUANTIZE_STORAGE_KEY = 'tabEditorChordQuantize';
@@ -506,7 +507,8 @@ export default function TabEditor() {
   const [rangeAnchor, setRangeAnchor] = useState(null); // { mIndex, time, len }
   // 코드 모드: 창에서 고른 코드(N.C.여도 root를 들고 있음), 악보에서 고른 기호 { mIndex, time }
   const [chordSel, setChordSel] = useState({ root: 'C', quality: 'maj' });
-  // 기타 모양 (CHORD_MODE_PLAN.md 5장): 창에서 고른 모양 { name: 코드 이름, key }. 다른 코드면 그 코드의 첫 모양
+  // 기타 모양 (CHORD_MODE_PLAN.md 5장): 창에서 고른 모양 { name: 코드 이름, key, shape? }. 다른 코드면 그 코드의 첫 모양.
+  //   shape는 모양 열에 없는 운지(악보 한 열을 클릭해 알아본 것, chordShapes.js shapeFromNotes)일 때만
   const [shapePick, setShapePick] = useState(null);
   const panelShapes = useMemo(() => (isPiano ? null : guitarShapes(chordSel)), [isPiano, chordSel]);
   const [selectedChord, setSelectedChord] = useState(null);
@@ -684,17 +686,20 @@ export default function TabEditor() {
   const handlePickPosition = (pos, { shift } = {}) => {
     cancelPendingFret();
     if (editorMode === 'CHORD') {
-      // 코드 모드: 클릭 = 그 칸에 코드 넣기, Shift+클릭 = 구간 선택 (단위 = 코드 퀀타이즈)
+      // 코드 모드: 클릭 = 커서를 그 칸으로 + 그 열의 음이 무슨 코드인지 창에 보여 줌 (넣기는 Enter·끌어다 놓기로만),
+      // Shift+클릭 = 구간 선택 (단위 = 코드 퀀타이즈)
       const p = snapChordPos(pos);
+      setSelectedChord(null);
+      setSelectedNotes([]);
       if (shift) {
         const anchor = rangeAnchor || snapChordPos(cursor);
         if (!rangeAnchor) setRangeAnchor({ ...anchor, len: chordUnitAt(anchor.mIndex) });
-        setSelectedChord(null);
-        setSelectedNotes([]);
         extendRangeTo(anchor, p, chordUnitAt(p.mIndex));
         return;
       }
-      placeChordAt(p);
+      setRangeAnchor(null);
+      setCursor(p);
+      recognizeColumn(pos);
       return;
     }
     if (editorMode === 'TAB' && pos.string) setTabString(pos.string);
@@ -761,19 +766,20 @@ export default function TabEditor() {
   //   "코드 표기만"이 꺼져 있으면 구성음도 넣음 (CHORD_MODE_PLAN.md 7·8장): 길이 = 퀀타이즈 한 칸,
   //   같은 순간의 음과는 붙여넣기처럼 합침(피아노는 같은 높이 하나, 기타는 빈 줄 중 가장 낮은 프렛).
   //   넣은 음은 선택해 둠 (↑↓ 반음, Shift+↑↓ 옥타브, Ctrl+↑↓ 줄, -/= 길이, Delete, Alt+↑↓ 전위)
-  const placeChordAt = (pos, chord = chordSel, { advance = false } = {}) => {
+  //   base = 넣을 악보(마디를 붙인 뒤 넣을 때), shape = 쓸 기타 모양(끌어 온 운지. 없으면 창에서 고른 모양)
+  const placeChordAt = (pos, chord = chordSel, { advance = false, base = score, shape = null } = {}) => {
     const p = snapChordPos(pos);
-    let next = setChordAt(score, p.mIndex, p.time, chordToPlace(chord));
+    let next = setChordAt(base, p.mIndex, p.time, chordToPlace(chord));
     let entered = null;
     if (!chordSymbolOnly && chord.quality !== NC) {
       const unit = chordUnitAt(p.mIndex);
       const abs = toAbs(next, p.mIndex, p.time);
       // 기타: 고른 모양의 줄·프렛 그대로 (모양을 못 찾으면 피아노처럼 기본형을 빈 줄에)
       if (!isPiano) {
-        const sh = pickedShape(chord, guitarShapes(chord));
+        const sh = shape || pickedShape(chord, guitarShapes(chord));
         if (sh) {
           entered = shapeNotes(sh);
-          setShapePick({ name: chordName(chord), key: sh.key });
+          setShapePick(shapePickOf(chord, sh));
         }
       }
       if (!entered) entered = chordNotePitches(chord).map(pitch => ({ pitch }));
@@ -797,8 +803,18 @@ export default function TabEditor() {
       setSelectedNotes([]);
     }
   };
-  // 코드의 기타 모양 중 지금 고른 것: 창에서 고른 것이 그 코드의 것이면 그것, 아니면 첫 모양(개방 코드가 있으면 그것)
-  const pickedShape = (chord, shapes) => (shapePick && shapePick.name === chordName(chord) && shapes.find(sh => sh.key === shapePick.key)) || shapes[0] || null;
+  // 코드의 기타 모양 중 지금 고른 것: 창에서 고른 것(악보 운지 포함)이 그 코드의 것이면 그것, 아니면 첫 모양(개방 코드가 있으면 그것)
+  const pickedShape = (chord, shapes) => {
+    if (shapePick && shapePick.name === chordName(chord)) {
+      if (shapePick.shape) return shapePick.shape;
+      const found = shapes.find(sh => sh.key === shapePick.key);
+      if (found) return found;
+    }
+    return shapes[0] || null;
+  };
+  const shapePickOf = (chord, sh) => ({ name: chordName(chord), key: sh.key, ...(sh.custom ? { shape: sh } : {}) });
+  // 악보 운지가 모양 열에 있는 것과 같으면 그 모양으로 (열에서 골라진 것으로 보이게)
+  const listedShape = (chord, sh) => (sh && sh.custom ? guitarShapes(chord).find(x => x.pattern === sh.pattern) || sh : sh);
   // 고른 음이 "코드 기호가 있는 한 자리"의 음이면 { mIndex, time, symbol }, 아니면 null (모양 바꾸기의 대상)
   const enteredChordTarget = () => {
     if (selectedNotes.length === 0 || selectedChord) return null;
@@ -945,11 +961,52 @@ export default function TabEditor() {
     setCursor({ mIndex: hit.mIndex, time: hit.time });
     setRangeAnchor(null);
   };
-  // 그림을 악보에 끌어다 놓기
-  const handleDropChord = (pos, chord) => {
-    const panel = chordToPanel(chord);
+  // 악보 한 열 클릭(코드 모드): 그 자리에서 울리는 비트(가장 늦게 시작한 것)의 음으로 코드를 알아봐 창에 보여 줌.
+  //   기타는 그 열의 줄·프렛을 그림으로 (끌어서 넣으면 그 운지 그대로). 음이 없는 열은 커서만 옮김
+  const recognizeColumn = (pos) => {
+    const m = score[pos.mIndex];
+    if (!m) return;
+    const beat = m.beats.filter(b => b.time <= pos.time && pos.time < b.time + b.duration).sort((a, b) => b.time - a.time)[0];
+    const pitched = beat ? beat.notes.filter(n => !n.mute && n.pitch != null) : [];
+    if (pitched.length === 0) return;
+    const chord = recognizeChord(pitched.map(n => n.pitch));
+    if (!chord) {
+      const names = [...new Set(pitched.map(n => defaultNoteName(n.pitch)))].join(', ');
+      showStatus(`이 열의 음(${names})으로는 코드를 알아볼 수 없습니다.`, true);
+      return;
+    }
+    setChordSel(chord);
+    if (!isPiano) {
+      const sh = listedShape(chord, shapeFromNotes(beat.notes));
+      if (sh) setShapePick(shapePickOf(chord, sh));
+    }
+    showStatus(`이 열의 코드: ${chordName(chord)} (창의 그림을 끌어서 넣음)`);
+  };
+  // 창의 그림·목록을 악보에 끌어다 놓기. pos = null이면 마지막 마디 뒤 빈 곳: 마디를 하나 붙이고 그 첫 박에.
+  //   data.frets(기타 운지)가 있으면 그 운지로
+  const handleDropChord = (pos, data) => {
+    const panel = chordToPanel(data);
+    const shape = !isPiano && data.frets && panel.quality !== NC ? listedShape(panel, shapeFromFrets(data.frets)) : null;
     setChordSel(panel);
-    placeChordAt(pos, panel);
+    if (shape) setShapePick(shapePickOf(panel, shape));
+    if (!pos) {
+      placeChordAt({ mIndex: score.length, time: 0 }, panel, { base: ensureMeasures(cloneScore(score), score.length), shape });
+      return;
+    }
+    placeChordAt(pos, panel, { shape });
+  };
+  // 악보 줄 밖(종이의 빈 곳)에 놓기: 마지막 줄 위쪽 끝보다 아래면 마지막 마디 뒤로 봄
+  const handlePaperDragOver = (e) => {
+    if (editorMode === 'CHORD' && e.dataTransfer.types.includes(CHORD_DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
+  };
+  const handlePaperDrop = (e) => {
+    if (editorMode !== 'CHORD') return;
+    const raw = e.dataTransfer.getData(CHORD_DRAG_TYPE);
+    if (!raw) return;
+    e.preventDefault();
+    const lines = lineElsRef.current.filter(Boolean);
+    const last = lines[lines.length - 1];
+    if (last && e.clientY >= last.getBoundingClientRect().top) handleDropChord(null, JSON.parse(raw));
   };
   // [start, end) 안의 기호 지우기. 지운 개수
   const removeChordsIn = (start, end) => {
@@ -2766,9 +2823,18 @@ export default function TabEditor() {
   }, [score, cursor, currentStep, octave, playbackState, isPiano]);
 
   // 버튼을 마우스로 눌러도 포커스를 가져가지 않게 함 (클릭은 그대로 동작)
-  //    포커스가 남아 있으면 스페이스바를 눌렀을 때 그 버튼이 다시 눌리는 문제가 있었음
+  //    포커스가 남아 있으면 스페이스바를 눌렀을 때 그 버튼이 다시 눌리는 문제가 있었음.
+  //    끌 수 있는 버튼(코드 창 목록)은 기본 동작을 막으면 끌기가 시작되지 않아서, 막지 않고 포커스만 바로 뺌
   useEffect(() => {
-    const keepFocusOff = (e) => { if (e.target.closest && e.target.closest('button')) e.preventDefault(); };
+    const keepFocusOff = (e) => {
+      const btn = e.target.closest && e.target.closest('button');
+      if (!btn) return;
+      if (btn.draggable) {
+        setTimeout(() => { if (document.activeElement === btn) btn.blur(); }, 0);
+        return;
+      }
+      e.preventDefault();
+    };
     document.addEventListener('mousedown', keepFocusOff, true);
     return () => document.removeEventListener('mousedown', keepFocusOff, true);
   }, []);
@@ -2808,21 +2874,6 @@ export default function TabEditor() {
             ))}
           </div>
         </div>
-
-        {/* 코드 퀀타이즈: 코드를 넣는 자리 단위 (지금은 코드 모드에서만) */}
-        {isChordPanelOpen && (
-          <div id="toolbar-chord" className="tool-group">
-            <span className="tool-label">퀀타이즈</span>
-            <select className="input-box chord-quantize" aria-label="코드 퀀타이즈"
-              title="코드 퀀타이즈: 코드를 넣는 자리 단위 (클릭, Enter). 3/4처럼 분자가 홀수인 박자는 반 마디 대신 박"
-              value={effectiveQuantize(cursorTimeSig, chordQuantize)}
-              onChange={(e) => { setChordQuantize(e.target.value); e.target.blur(); }}>
-              {CHORD_QUANTIZE.map(q => (
-                <option key={q.id} value={q.id} disabled={q.id === 'half' && !halfMeasureAllowed(cursorTimeSig)}>{q.label}</option>
-              ))}
-            </select>
-          </div>
-        )}
 
 
         <div id="toolbar-playback" className="tool-group" role="group" aria-label="재생">
@@ -3036,7 +3087,7 @@ export default function TabEditor() {
             원곡이 커서 브라우저에 자동 저장하지 못했습니다. 닫기 전에 저장 버튼으로 파일을 받아 두세요.
           </p>
         )}
-        <div className="score-paper" ref={scoreAreaRef}>
+        <div className="score-paper" ref={scoreAreaRef} onDragOver={handlePaperDragOver} onDrop={handlePaperDrop}>
           {/* 재생 진행 바 (재생 중에만 표시, 위치는 updatePlayhead가 매 프레임 갱신) */}
           <div ref={playheadRef} className="playhead" />
           {isTutorialView ? (
@@ -3074,7 +3125,12 @@ export default function TabEditor() {
         <ChordPanel chord={chordSel} theme={theme} symbolOnly={chordSymbolOnly} onToggleSymbolOnly={() => setChordSymbolOnly(v => !v)}
           onPickRoot={pickChordRoot} onPickQuality={pickChordQuality} onSearchChord={(c) => setChordSel(chordToPanel(c))}
           onSubmit={submitChordSearch} selectedSymbol={!!selectedChord}
-          shapes={panelShapes} shapeKey={panelShapes ? (pickedShape(chordSel, panelShapes) || {}).key : null} onPickShape={pickShape} />
+          quantize={{
+            value: effectiveQuantize(cursorTimeSig, chordQuantize),
+            options: CHORD_QUANTIZE.map(q => ({ ...q, disabled: q.id === 'half' && !halfMeasureAllowed(cursorTimeSig) })),
+            onChange: setChordQuantize,
+          }}
+          shapes={panelShapes} shape={panelShapes ? pickedShape(chordSel, panelShapes) : null} onPickShape={pickShape} />
       )}
       </div>
 
@@ -3216,7 +3272,8 @@ export default function TabEditor() {
             <h3>코드 모드 (<kbd>A</kbd>로 들어가고 나옴, 컴퓨터 건반이 꺼져 있을 때)</h3>
             <table><tbody>
               <tr><td><kbd>Z</kbd> ~ <kbd>/</kbd>, <kbd>Q</kbd> ~ <kbd>P</kbd></td><td>근음 고르기 (종류는 오른쪽 창)</td></tr>
-              <tr><td><kbd>Enter</kbd>, 클릭, 그림 끌어다 놓기</td><td>그 자리에 코드 기호 넣기 (<kbd>Enter</kbd>는 커서 자리에 넣고 다음 칸으로). 칸은 툴바 퀀타이즈</td></tr>
+              <tr><td><kbd>Enter</kbd>, 창에서 끌어다 놓기</td><td>그 자리에 코드 기호 넣기 (<kbd>Enter</kbd>는 커서 자리에 넣고 다음 칸으로, 마지막 마디 뒤 빈 곳에 놓으면 마디를 붙임). 칸은 창의 퀀타이즈</td></tr>
+              <tr><td>악보 클릭</td><td>커서 이동, 음이 있는 열이면 그 음의 코드를 창에 보여 줌 (기타는 그 운지)</td></tr>
               <tr><td>기호 클릭</td><td>그 기호 고르기: <kbd>Del</kbd> 지우기, <kbd>↑</kbd> <kbd>↓</kbd> 반음 옮기기, 근음·종류를 고르면 바뀜</td></tr>
               <tr><td><kbd>←</kbd> <kbd>→</kbd>, <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>커서 이동 / 구간 선택 (퀀타이즈 한 칸씩). 구간에서 <kbd>Del</kbd>는 기호만 지움</td></tr>
               <tr><td>검색칸</td><td>코드 이름(GM7, Bb7, C/E)을 치고 <kbd>Enter</kbd>. 종류만 치면(m7) 종류 열을 거름</td></tr>

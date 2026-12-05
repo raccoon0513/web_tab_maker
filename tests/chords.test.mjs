@@ -119,6 +119,44 @@ assert.deepEqual(clipChords.map((c) => [c.offset, C.chordName(c.chord)]), [[0, '
 assert.deepEqual(names(C.pasteChords(two, 192, clipChords)), [[0, 'C'], [96, 'F'], [192, 'C'], [288, 'F']]);
 assert.equal(C.pasteChords(two, 0, []), two, '붙일 기호가 없으면 그대로');
 
+// --- 메이저·마이너를 여러 표기로 (검색칸): DMaj = D = DM, min7 = m7 ---
+for (const t of ['D', 'DM', 'Dmaj', 'DMaj', 'DMAJ', 'Dmajor']) assert.deepEqual(p(t), { root: 'D', quality: 'maj' }, t);
+for (const t of ['Dm', 'Dmin', 'DMin', 'Dminor', 'D-']) assert.deepEqual(p(t), { root: 'D', quality: 'm' }, t);
+for (const t of ['Dm7', 'Dmin7', 'DMin7', 'D-7']) assert.deepEqual(p(t), { root: 'D', quality: 'm7' }, t);
+// 종류만 치면 종류 열을 거름: M = 메이저도, maj·min 낱말, 종류 열 글자(maj, min)
+const ids = (t) => C.qualitiesMatching(t).map((q) => q.id);
+assert.deepEqual(ids('M'), ['maj', 'M7', 'M9']);
+assert.deepEqual(ids('maj'), ['maj', '6', 'M7', 'M9']);
+assert.ok(ids('Maj').includes('maj'));
+assert.deepEqual(ids('min').slice(0, 3), ['m', 'm6', 'm7']);
+assert.ok(ids('min7').includes('m7') && !ids('min7').includes('m'));
+assert.deepEqual(ids('m').slice(0, 2), ['m', 'm6']);
+assert.equal(C.qualityOf('maj').label, 'maj');
+assert.equal(C.qualityOf('m').label, 'min');
+assert.equal(C.chordName({ root: 'C', quality: 'm' }), 'Cm', '악보 기호는 그대로');
+
+// --- 음에서 코드 알아보기 (코드 모드의 열 클릭) ---
+const rec = (...ps) => C.chordName(C.recognizeChord(ps));
+assert.equal(rec(48, 52, 55, 60, 64), 'C', '개방 C (겹친 음)');
+assert.equal(rec(47, 50, 55, 59, 67), 'G/B', '전위 = 슬래시');
+assert.equal(rec(45, 52, 57, 60, 64), 'Am');
+assert.equal(rec(48, 52, 55, 57), 'C6', 'C E G A, 베이스 C');
+assert.equal(rec(45, 48, 52, 55), 'Am7', '같은 음, 베이스 A');
+assert.equal(rec(43, 47, 50, 53), 'G7');
+assert.equal(rec(48, 52, 55, 59), 'CM7');
+assert.equal(rec(48, 52, 55, 58, 62), 'C9');
+assert.equal(rec(48, 52, 55, 62), 'Cadd9');
+assert.equal(rec(48, 52), 'C', '완전5도는 없어도 됨');
+assert.equal(rec(50, 60, 64, 67), 'Cadd9/D', 'D는 9도라 add9의 전위로');
+assert.equal(rec(41, 60, 64, 67), 'C/F', '구성음이 아닌 베이스');
+assert.equal(rec(51, 55, 58), 'Eb', '근음 이름은 기본 표기');
+assert.equal(rec(52, 56, 59), 'E');
+assert.equal(rec(47, 50, 53, 56), 'Bdim7');
+assert.equal(rec(48, 55), '', 'C G: 3음이 없으면 알아볼 수 없음');
+assert.equal(C.recognizeChord([60]), null, '한 음');
+assert.equal(C.recognizeChord([60, 72]), null, '옥타브');
+assert.equal(C.recognizeChord([]), null);
+
 // --- 저장 형식 ---
 const v3 = M.loadScoreData({ version: 3, bpm: 100, measures: [{ id: 1, timeSig: { num: 4, den: 4 }, beats: [] }] });
 assert.equal('chords' in v3.measures[0], false, 'v3은 코드 없음');

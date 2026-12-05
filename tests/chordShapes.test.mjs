@@ -1,7 +1,7 @@
 // 실행: npm test (tests/README.md 참고)
 // 기타 코드 모양 계산 (chordShapes.js): 개방 코드, 근음 줄 모양(바레), 슬래시 코드, 손 폭, 목록 순서
 import assert from 'node:assert/strict';
-import { guitarShapes, shapeNotes, sameShapeNotes } from '../src/lib/chordShapes.js';
+import { guitarShapes, shapeNotes, sameShapeNotes, shapeFromNotes, shapeFromFrets } from '../src/lib/chordShapes.js';
 import { STANDARD_TUNING } from '../src/lib/guitar.js';
 
 const shapes = (root, quality, bass) => guitarShapes({ root, quality, ...(bass ? { bass } : {}) });
@@ -66,5 +66,21 @@ const c = shapes('C', 'maj')[0];
 assert.deepEqual(shapeNotes(c), [{ pitch: 48, string: 5 }, { pitch: 52, string: 4 }, { pitch: 55, string: 3 }, { pitch: 60, string: 2 }, { pitch: 64, string: 1 }]);
 assert.ok(sameShapeNotes(c, [...shapeNotes(c)].reverse()));
 assert.ok(!sameShapeNotes(c, shapeNotes(c).slice(1)));
+
+// 악보 한 열의 운지로 만든 모양 (열 클릭): 줄·프렛 그대로, 뮤트는 치지 않는 줄
+const col = shapeFromNotes([{ string: 5, pitch: 48 }, { string: 4, pitch: 52 }, { string: 3, pitch: 55 }, { string: 2, pitch: 60 }, { string: 1, pitch: 67 }, { string: 6, mute: true }]);
+assert.equal(col.pattern, 'x32013');
+assert.equal(col.key, 'custom:x32013');
+assert.equal(col.custom, true);
+assert.equal(col.base, 1);
+assert.equal(col.bassString, 5);
+assert.deepEqual(shapeNotes(col).map((n) => n.pitch), [48, 52, 55, 60, 67]);
+assert.equal(shapeFromNotes([{ string: 2, pitch: 72 }, { string: 1, pitch: 76 }]).base, 12, '13프렛 + 12프렛: 그림은 12프렛부터');
+assert.equal(shapeFromNotes([{ string: 2, pitch: 72 }, { string: 1, pitch: 76 }]).pattern, 'x-x-x-x-13-12');
+assert.equal(shapeFromNotes([{ pitch: 60 }]), null, '줄 없는 음');
+assert.equal(shapeFromNotes([{ string: 6, mute: true }]), null, '치는 음 없음');
+assert.equal(shapeFromFrets({ 1: 0, 2: 1, 3: 0, 4: 2, 5: 3, 6: null }).pattern, 'x32010');
+assert.equal(shapeFromFrets({ 1: -1 }), null);
+assert.equal(shapeFromFrets(null), null);
 
 console.log('chordShapes: all tests passed');

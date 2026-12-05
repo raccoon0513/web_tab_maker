@@ -1,6 +1,6 @@
 // 실행: npm test (tests/README.md 참고)
-// 코드 모드: A 키, 오른쪽 코드 창(근음·종류·검색·그림·토글), 코드 퀀타이즈, 기호 넣기(Enter·클릭·끌어다 놓기),
-// 기호 고르기·바꾸기·반음·지우기, 구간 지우기, 되돌리기
+// 코드 모드: A 키, 오른쪽 코드 창(근음·종류·검색·그림·토글·퀀타이즈), 기호 넣기(Enter·끌어다 놓기. 클릭은 커서만),
+// 기호 고르기·바꾸기·반음·지우기, 구간 지우기, 되돌리기. 열 클릭으로 코드 알아보기·목록 끌기는 chordpick.ui.test.cjs
 const { BASE_URL, output } = require('./support/env.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
@@ -41,7 +41,8 @@ const assert = require('assert');
   });
   assert.ok(Math.abs(geo.panel.top - geo.tool.bottom) <= 1 && Math.abs(geo.panel.bottom - geo.status.top) <= 1 && Math.abs(geo.panel.right - geo.w) <= 1, JSON.stringify(geo));
   assert.equal(geo.panel.width, 280);
-  // 퀀타이즈: 툴바에, 기본 마디
+  // 퀀타이즈: 창 안에, 기본 마디
+  assert.equal(await page.locator('.chord-panel .chord-quantize').count(), 1);
   assert.equal(await page.inputValue('.chord-quantize'), 'measure');
   assert.equal(await current(), 'C');
 
@@ -76,20 +77,25 @@ const assert = require('assert');
   // 친 표기 그대로 (D#), 소문자 근음
   await page.keyboard.type('d#m'); await page.keyboard.press('Enter');
   assert.deepEqual(await chordsIn(1), [[96, 'A', 'm7', 'G'], [144, 'D#', 'm', '']]);
-  // 종류만 치면 종류 열을 거름. 못 읽는 이름은 알림
+  // 종류만 치면 종류 열을 거름 (M = 메이저도). 못 읽는 이름은 알림
   await page.keyboard.type('M');
-  assert.deepEqual(await page.$$eval('.chord-qualities .chord-item', es => es.map(e => e.textContent)), ['M7', 'M9']);
+  assert.deepEqual(await page.$$eval('.chord-qualities .chord-item', es => es.map(e => e.textContent)), ['maj', 'M7', 'M9']);
   await page.keyboard.press('Backspace'); await page.keyboard.type('xyz'); await page.keyboard.press('Enter');
   assert.ok((await page.textContent('.status-message')).includes('읽을 수 없습니다'));
   await page.fill('.chord-search', ''); await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BODY', 'Esc leaves search');
 
-  // 악보 클릭 = 그 칸(박)에 넣기: 1마디 둘째 음 자리
+  // 악보 클릭 = 커서만 그 칸(박)으로 (넣지 않음). 음 하나뿐인 열은 코드를 알아볼 수 없다고 알림. Enter로 넣기
   await page.keyboard.press('z'); await page.click('.chord-qualities .chord-item:text-is("7")');
   const second = await page.evaluate(() => { const r = document.querySelectorAll('.vf-layer .vf-stavenote')[1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
   await page.mouse.click(second.x, second.y);
-  assert.deepEqual(await chordsIn(0), [[0, 'Ab', 'M7', ''], [48, 'C', '7', '']]);
+  assert.deepEqual(await chordsIn(0), [[0, 'Ab', 'M7', '']], 'click does not insert');
   assert.equal(await pos(), '1마디 2박');
+  assert.ok((await page.textContent('.status-message')).includes('알아볼 수 없습니다'), await page.textContent('.status-message'));
+  assert.equal(await current(), 'C7', 'panel unchanged');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await chordsIn(0), [[0, 'Ab', 'M7', ''], [48, 'C', '7', '']]);
+  assert.equal(await pos(), '1마디 3박');
 
   // 기호 클릭 = 고르기 → ↑ 반음, 종류 바꾸기, Delete
   await page.click('.chord-symbol:text-is("AbM7")');
@@ -161,7 +167,7 @@ const assert = require('assert');
   await page.keyboard.press('a');
   assert.equal(await mode(), '입력');
   assert.equal(await page.locator('.chord-panel').count(), 0);
-  assert.equal(await page.locator('#toolbar-chord').count(), 0);
+  assert.equal(await page.locator('.chord-quantize').count(), 0);
   assert.equal(await lineWidth(), 1200);
   await page.click('.chord-symbol:text-is("Am7")');
   assert.equal(await page.locator('.chord-symbol.is-selected').count(), 0);

@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 46개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 47개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -39,14 +39,14 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/App.jsx` | 앱 전체 상태와 편집 동작 (입력, 선택, 재생, 녹음, 파일, 툴바, 상태 줄). 가장 큼 |
 | `src/index.css` | 모든 스타일. 맨 위에 **화면 목차**(어느 부분 = 어느 클래스), 테마 색 변수 |
 | `src/lib/scoreModel.js` | 악보 데이터 형식, 저장/불러오기, 옛 형식 변환, 시간(tick) 계산 |
-| `src/lib/chords.js` | 코드 기호: 근음·종류 표(`ROOT_CHOICES`, `QUALITIES`), 이름 쓰기·읽기(`chordName`, `parseChordName`), 구성음, 반음 옮기기, 악보 안의 자리(`setChordAt`, `flattenChords`, `layoutChords`) |
+| `src/lib/chords.js` | 코드 기호: 근음·종류 표(`ROOT_CHOICES`, `QUALITIES`), 이름 쓰기·읽기(`chordName`, `parseChordName`), 구성음, 반음 옮기기, 악보 안의 자리(`setChordAt`, `flattenChords`, `layoutChords`), 음에서 코드 알아보기(`recognizeChord`) |
 | `src/lib/guitar.js` | 기타 지식: 튜닝, 프렛 계산, `noteId`, `playableOn`, 입력할 때 줄 고르기 `lowestFretString` |
 | `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기 |
 | `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐. 편곡 모드(`arrange`)는 음을 빼거나 베이스를 옥타브 올릴 수 있음 |
 | `src/lib/guitarArrange.js` | 기타 편곡 1단계 `arrangeForGuitar`: 음역 맞추기(`foldRange`) + 손에 맞추기(편곡 모드 배치). 원곡 → 기타 변환과 "기타용으로 정리" 버튼이 씀 |
 | `src/lib/guitarReduce.js` | 기타 편곡 2단계 `reduceForGuitar`: 원곡을 멜로디 + 베이스 + 화음으로 덜어냄 (솔로 편곡). 기타 변환 옵션 목록·기본값·검사, 편집기 악보 → 원곡 모양 `scoreToSource`도 여기 |
-| `src/components/ChordPanel.jsx` | 코드 모드 오른쪽 창: 검색칸, 지금 코드 이름과 그림(피아노 작은 오선보, 기타 코드 그림 `ChordBox`, 끌어서 악보에 놓기), "코드 표기만" 토글, 근음·종류·모양(기타) 열 |
-| `src/lib/chordShapes.js` | 기타 코드 모양 계산 `guitarShapes`: 개방 코드, 6·5·4번 줄 근음 모양(손 폭 4프렛), 모양 → 음 `shapeNotes` |
+| `src/components/ChordPanel.jsx` | 코드 모드 오른쪽 창: 지금 코드 이름, 검색칸, 퀀타이즈, "코드 표기만" 토글, 그림(피아노 작은 오선보, 기타 코드 그림 `ChordBox`), 근음·종류·모양(기타) 열. 그림과 목록을 끌어서 악보에 놓기 |
+| `src/lib/chordShapes.js` | 기타 코드 모양 계산 `guitarShapes`: 개방 코드, 6·5·4번 줄 근음 모양(손 폭 4프렛), 모양 → 음 `shapeNotes`, 악보 운지 → 모양 `shapeFromNotes`·`shapeFromFrets` |
 | `src/components/GuitarSwitchDialog.jsx` | 피아노 → 기타로 바꿀 때 묻는 창 (그대로 / 칠 수 있게 / 솔로 편곡) |
 | `src/lib/scoreNotes.js` | 악보 → 음 목록(시작·끝 tick, 채널) `scoreToNoteEvents`. MIDI 내보내기와 솔로 편곡이 같이 씀 (MIDI 라이브러리를 부르지 않게 따로 둠) |
 | `src/lib/notation.js` | 악보 그리기 (VexFlow): 오선보·큰보표·TAB, 줄 나누기, 줄 단위 캐시 |
@@ -211,10 +211,19 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   오른쪽에 코드 창(`ChordPanel`, 폭 280px, `.chord-panel`)이 붙고 악보 줄 폭이 그만큼 줄어듦(`lineWidth`).
   창은 툴바 아래 ~ 상태 줄 위에 붙어 있음(sticky, 높이는 ResizeObserver가 `--toolbar-h`, `--statusbar-h`로 넘김).
   - 근음: 건반 키(Z~/, Q~P의 음이름, 옥타브 무시) 또는 근음 열. 검은 건반은 C#, Eb, F#, Ab, Bb로 시작. 근음을 바꾸면 슬래시 베이스는 버림.
-  - 종류: 종류 열(묶음: 3화음, 6화음, 7화음, 더한 음, 9·11·13, 변화음). 검색칸에 이름 전체(GM7, Bb7, Am7/G, d#m)를 치면 바로 고르고
+  - 종류: 종류 열(묶음 이름 없이 한 줄씩. 메이저·마이너 3화음은 이 열에서만 maj, min, 악보 기호는 C, Cm 그대로).
+    검색칸에서 메이저는 없음·M·maj(DMaj = DM = D), 마이너는 m·min(Dmin7 = Dm7). 검색칸에 이름 전체(GM7, Bb7, Am7/G, d#m)를 치면 바로 고르고
     Enter = 넣기, 종류만(M, m7, sus) 치면 종류 열을 거름. 못 읽는 이름은 Enter 때 알림.
-  - 넣기: Enter(커서 자리에 넣고 한 칸 전진, 마디가 모자라면 늘림), 악보 클릭(그 칸), 창의 그림을 끌어다 놓기. 같은 자리면 바꿈.
-  - 칸 = 툴바 "퀀타이즈"(`.chord-quantize`): 마디 / 반 마디 / 박(박자표 분모 음표) / 반 박. 반 마디는 분자가 짝수일 때만,
+  - 넣기: Enter(커서 자리에 넣고 한 칸 전진, 마디가 모자라면 늘림), 창에서 끌어다 놓기. 같은 자리면 바꿈.
+    끄는 것: 그림(지금 코드, 기타는 그림의 운지), 근음 열(그 근음 + 지금 종류), 종류 열(지금 근음 + 그 종류), 모양 열(지금 코드 + 그 운지).
+    마지막 마디 뒤 빈 곳(같은 줄 오른쪽, 마지막 줄 아래)에 놓으면 마디를 하나 붙이고 그 첫 박에 (되돌리기 한 번에 둘 다).
+    악보 클릭으로는 넣지 않음 (2026-12-05 사용자 결정, 끌기로만).
+  - **악보 클릭** = 커서를 그 칸으로 + 그 자리에서 울리는 비트(가장 늦게 시작한 것)의 음이 무슨 코드인지 창에 보여 줌(`recognizeChord`):
+    근음은 꼭 있어야 하고 3도가 있는 코드의 완전5도는 빠져도 됨(sus는 5도도 있어야 함). 맨 아래 음이 베이스라 전위는 슬래시(E G C = C/E),
+    구성음이 아닌 베이스도 슬래시(F C E G = C/F). 후보가 여럿이면 빠진 음이 적은 것 → 슬래시가 아닌 것 → 종류 표 앞쪽(C E G A: 베이스 C면 C6, A면 Am7).
+    기타는 그 열의 줄·프렛 그대로 그림에(`shapeFromNotes`, `shapePick.shape`. 모양 열에 같은 운지가 있으면 그것을 고름),
+    Enter나 끌기로 넣으면 그 운지 그대로("코드 표기만" 끔). 음이 하나뿐이거나 못 알아보면 알림, 음이 없는 열은 커서만.
+  - 칸 = 창의 "퀀타이즈"(`.chord-quantize`, "코드 표기만" 버튼 위): 마디 / 반 마디 / 박(박자표 분모 음표) / 반 박. 반 마디는 분자가 짝수일 때만,
     아니면 박으로 보이지만 고른 값은 기억함(`effectiveQuantize`). 코드 모드의 ←→, Shift+←→, 클릭, 끌기가 모두 이 칸 단위.
   - 기호 클릭 = 고르기(`selectedChord`, 파란 네모). 고른 동안 근음·종류·검색을 바꾸면 그 기호가 바뀌고, ↑↓ = 반음 옮기기(`transposeChord`),
     Delete·Backspace = 지우기. 구간(Shift+←→, 끌기) + Delete = 구간 안 기호만 지움("음은 그대로"). 아무것도 없으면 커서 칸의 기호. Esc = 풀기.
@@ -287,6 +296,9 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   **의존성 배열에 꼭 추가** (안 하면 옛 값을 씀. 실제로 한 번 겪음).
   `insertChord`는 결과를 `setScore` 밖에서 먼저 계산함 (입력이 막혔는지 알아야 커서를 안 움직임).
 - 음표 버튼 그림은 Bravura 글꼴의 SMuFL 기호(U+E1D2~E1D9, 점 U+E1E7).
+- **버튼 포커스**: 마우스로 누른 버튼이 포커스를 가져가지 않게 App이 mousedown 기본 동작을 막는다(스페이스바로 다시 눌리는 문제).
+  그러면 HTML 끌기도 시작되지 않아서, 끌 수 있는 버튼(`draggable`, 코드 창 목록)은 막지 않고 포커스만 바로 뺀다.
+- 켜고 끄는 버튼(`.tool-button[aria-pressed]`: 메트로놈, 자동 전진, 컴퓨터 건반, 코드 같이, 코드 표기만)은 켜지면 강조색 바탕, 상태 줄 토글은 꺼져도 테두리.
 - **글꼴이 늦게 적용됨**: IBM Plex는 Google Fonts에서 `display=swap`으로 받아, 페이지를 연 직후 0.1초쯤 뒤 툴바 글자 폭이 줄고
   툴바 요소가 옮겨진다(H 노브가 약 48px). 화면 테스트에서 위치를 재기 전에는 `document.fonts.ready`를 기다리고, 끌 때마다 위치를 다시 잰다.
 

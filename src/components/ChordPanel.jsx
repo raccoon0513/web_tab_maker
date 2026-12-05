@@ -1,8 +1,10 @@
 // 코드 모드 오른쪽 창 (CHORD_MODE_PLAN.md 2장)
 //
-//   윗줄 (작게)  왼쪽: 검색칸 / 지금 고른 코드 이름 / "코드 표기만" 토글.  오른쪽: 지금 코드의 그림 (끌어서 악보에 놓기)
+//   윗줄 (작게)  왼쪽: 지금 고른 코드 이름 / 검색칸 / 퀀타이즈 / "코드 표기만" 토글.  오른쪽: 지금 코드의 그림
 //   아랫줄       근음 열 / 종류 열 (기타는 모양 열이 더 붙음). 열마다 따로 스크롤
 //   그림: 피아노는 작은 오선보, 기타는 지금 모양의 코드 그림(세로 지판을 4프렛만 잘라냄, 시작 프렛이 1이 아니면 "3fr")
+//   끌어서 악보에 놓기: 그림(지금 코드, 기타는 그 운지), 근음 열(그 근음 + 지금 종류), 종류 열(지금 근음 + 그 종류),
+//         모양 열(지금 코드 + 그 운지). 끄는 글자 = JSON { root, quality, bass?, frets? } (frets = 기타 줄별 프렛)
 //
 // 검색칸: 코드 이름 전체(GM7, Gmaj7, gm7, Bb7, C#m, C/E)를 치면 그 코드를 바로 고르고,
 //         종류만 치면(M, m7, sus) 종류 열을 걸러 보여 줌. Enter = 커서 자리에 넣기(기호를 골라 뒀으면 그 기호를 바꿈), Esc = 칸에서 나가기
@@ -47,25 +49,29 @@ function ChordStaff({ chord, theme }) {
   return <div className="chord-picture-staff" ref={ref} />;
 }
 
-// 기타 코드 그림 (코드 책 모양): 왼쪽이 6번 줄, 위가 낮은 프렛. 줄 위 o = 개방현, x = 치지 않는 줄
+// 기타 코드 그림 (코드 책 모양): 왼쪽이 6번 줄, 위가 낮은 프렛. 줄 위 o = 개방현, x = 치지 않는 줄.
+// 보통 4프렛. 악보에 적힌 운지가 더 넓으면 6프렛까지 칸을 늘리고 칸 높이를 줄임
 const BOX = { left: 40, right: 108, top: 24, fret: 17, frets: 4 };
 function ChordBox({ shape }) {
   const gap = (BOX.right - BOX.left) / 5;
   const xOf = (s) => BOX.left + (6 - s) * gap;
-  const bottom = BOX.top + BOX.fret * BOX.frets;
+  const pressed = shape ? Object.values(shape.frets).filter((f) => f != null && f > 0) : [];
+  const rows = shape && pressed.length ? Math.min(6, Math.max(BOX.frets, Math.max(...pressed) - shape.base + 1)) : BOX.frets;
+  const fretH = (BOX.fret * BOX.frets) / rows;
+  const bottom = BOX.top + fretH * rows;
   const ink = { fill: 'var(--ink)' };
   const line = { stroke: 'var(--staff)', strokeWidth: 1 };
   return (
     <svg className="chord-box" width={PICTURE_WIDTH} height={PICTURE_HEIGHT} viewBox={`0 0 ${PICTURE_WIDTH} ${PICTURE_HEIGHT}`}>
       {[6, 5, 4, 3, 2, 1].map((s) => <line key={`s${s}`} x1={xOf(s)} x2={xOf(s)} y1={BOX.top} y2={bottom} style={line} />)}
-      {Array.from({ length: BOX.frets + 1 }, (_, i) => (
-        <line key={`f${i}`} x1={BOX.left} x2={BOX.right} y1={BOX.top + i * BOX.fret} y2={BOX.top + i * BOX.fret} style={line} />
+      {Array.from({ length: rows + 1 }, (_, i) => (
+        <line key={`f${i}`} x1={BOX.left} x2={BOX.right} y1={BOX.top + i * fretH} y2={BOX.top + i * fretH} style={line} />
       ))}
       {shape && shape.base === 1 && (
         <rect className="chord-box-nut" x={BOX.left - 1} y={BOX.top - 3} width={BOX.right - BOX.left + 2} height={4} style={ink} />
       )}
       {shape && shape.base > 1 && (
-        <text className="chord-box-fret" x={BOX.left - 9} y={BOX.top + BOX.fret * 0.5 + 4} textAnchor="end" style={{ ...ink, fontSize: 11 }}>{shape.base}fr</text>
+        <text className="chord-box-fret" x={BOX.left - 9} y={BOX.top + fretH * 0.5 + 4} textAnchor="end" style={{ ...ink, fontSize: 11 }}>{shape.base}fr</text>
       )}
       {shape && [6, 5, 4, 3, 2, 1].map((s) => {
         const f = shape.frets[s];
@@ -77,19 +83,29 @@ function ChordBox({ shape }) {
           );
         }
         const row = f - shape.base;
-        if (row < 0 || row >= BOX.frets) return null;
-        return <circle key={`d${s}`} className="chord-box-dot" cx={xOf(s)} cy={BOX.top + (row + 0.5) * BOX.fret} r={5.5} style={ink} />;
+        if (row < 0 || row >= rows) return null;
+        return <circle key={`d${s}`} className="chord-box-dot" cx={xOf(s)} cy={BOX.top + (row + 0.5) * fretH} r={Math.min(5.5, fretH / 2 - 1)} style={ink} />;
       })}
     </svg>
   );
 }
 
+// 끌기 시작: 놓을 코드(와 기타 운지)를 실어 보냄
+const startChordDrag = (e, chord, shape) => {
+  const data = chord.quality === NC ? { quality: NC } : { root: chord.root, quality: chord.quality, ...(chord.bass ? { bass: chord.bass } : {}) };
+  if (shape && chord.quality !== NC) data.frets = shape.frets;
+  e.dataTransfer.setData(CHORD_DRAG_TYPE, JSON.stringify(data));
+  e.dataTransfer.setData('text/plain', chordName(chord));
+  e.dataTransfer.effectAllowed = 'copy';
+};
+
+// quantize = { value, options: [{ id, label, disabled }], onChange } (코드를 넣는 자리 단위, App이 정함)
+// shape = 그림에 그릴 기타 모양 (모양 열의 것이거나 악보 한 열의 운지), shapes = 모양 열 (피아노는 null)
 export default function ChordPanel({
   chord, theme, symbolOnly, onToggleSymbolOnly, onPickRoot, onPickQuality, onSearchChord, onSubmit, selectedSymbol,
-  shapes, shapeKey, onPickShape,
+  quantize, shapes, shape, onPickShape,
 }) {
   const isGuitar = Array.isArray(shapes);
-  const shape = isGuitar ? (shapes.find((sh) => sh.key === shapeKey) || null) : null;
   const [text, setText] = useState('');
   const rootPc = chord.quality === NC ? null : pitchClassOf(chord.root);
   const parsed = text.trim() ? parseChordName(text) : null;
@@ -113,55 +129,59 @@ export default function ChordPanel({
       e.currentTarget.blur();
     }
   };
-  const onDragStart = (e) => {
-    e.dataTransfer.setData(CHORD_DRAG_TYPE, JSON.stringify(chord));
-    e.dataTransfer.setData('text/plain', chordName(chord));
-    e.dataTransfer.effectAllowed = 'copy';
-  };
+  // 근음 열·종류 열에서 끌 때의 코드 (누를 때 고르는 코드와 같음: 근음을 바꾸면 슬래시 베이스는 뺌)
+  const withRoot = (r) => ({ root: r.name, quality: chord.quality === NC ? 'maj' : chord.quality });
+  const withQuality = (id) => (id === NC ? { root: chord.root, quality: NC } : { ...chord, quality: id });
 
   return (
     <aside className="chord-panel" aria-label="코드">
       <div className="chord-panel-top">
         <div className="chord-panel-info">
-          <input className="input-box chord-search" type="text" value={text} onChange={onChange} onKeyDown={onKeyDown}
-            placeholder="검색: GM7, C/E" aria-label="코드 검색" spellCheck={false} autoComplete="off" />
           <div className="chord-current" title={selectedSymbol ? '고른 기호 (바꾸면 악보의 기호가 바뀜)' : '지금 고른 코드'}>
             {chordName(chord)}
           </div>
+          <input className="input-box chord-search" type="text" value={text} onChange={onChange} onKeyDown={onKeyDown}
+            placeholder="검색: GM7, C/E" aria-label="코드 검색" spellCheck={false} autoComplete="off" />
+          {quantize && (
+            <label className="chord-quantize-row"
+              title="코드 퀀타이즈: 코드를 넣는 자리 단위 (Enter, 끌어다 놓기, 클릭한 커서). 3/4처럼 분자가 홀수인 박자는 반 마디 대신 박">
+              <span className="tool-label">퀀타이즈</span>
+              <select className="input-box chord-quantize" aria-label="코드 퀀타이즈" value={quantize.value}
+                onChange={(e) => { quantize.onChange(e.target.value); e.target.blur(); }}>
+                {quantize.options.map((q) => <option key={q.id} value={q.id} disabled={q.disabled}>{q.label}</option>)}
+              </select>
+            </label>
+          )}
           <button className="tool-button advance-toggle chord-symbol-only" aria-pressed={symbolOnly} onClick={onToggleSymbolOnly}
             title="켜면 악보에 코드 기호만 넣음. 끄면 구성음도 같이 넣음">코드 표기만</button>
         </div>
-        <div className="chord-picture" draggable onDragStart={onDragStart} title="악보로 끌어다 놓으면 그 자리에 넣음">
+        <div className="chord-picture" draggable onDragStart={(e) => startChordDrag(e, chord, isGuitar ? shape : null)}
+          title="악보로 끌어다 놓으면 그 자리에 넣음 (마지막 마디 뒤 빈 곳이면 마디를 하나 붙여서)">
           {isGuitar ? <ChordBox shape={shape} /> : <ChordStaff chord={chord} theme={theme} />}
         </div>
       </div>
       <div className="chord-panel-lists">
         <div className="chord-list chord-roots" role="group" aria-label="근음">
           {ROOT_CHOICES.map((r) => (
-            <button key={r.pc} className="chord-item" aria-pressed={rootPc === r.pc} onClick={() => onPickRoot(r)}>{r.label}</button>
+            <button key={r.pc} className="chord-item" aria-pressed={rootPc === r.pc} onClick={() => onPickRoot(r)}
+              draggable onDragStart={(e) => startChordDrag(e, withRoot(r))}>{r.label}</button>
           ))}
         </div>
         <div className="chord-list chord-qualities" role="group" aria-label="종류">
           {shown.length === 0 && <div className="chord-list-empty">맞는 종류 없음</div>}
-          {shown.map((q, i) => {
-            // 묶음 이름은 그 묶음 첫 줄 위에
-            const head = i === 0 || shown[i - 1].group !== q.group ? q.group : null;
-            return (
-              <div key={q.id} className="chord-quality-row">
-                {head && <div className="chord-group-label">{head}</div>}
-                <button className="chord-item" aria-pressed={chord.quality === q.id} onClick={() => onPickQuality(q.id)}>
-                  {q.label || q.suffix}
-                </button>
-              </div>
-            );
-          })}
+          {shown.map((q) => (
+            <button key={q.id} className="chord-item" aria-pressed={chord.quality === q.id} onClick={() => onPickQuality(q.id)}
+              draggable onDragStart={(e) => startChordDrag(e, withQuality(q.id))}>
+              {q.label || q.suffix}
+            </button>
+          ))}
         </div>
         {isGuitar && (
           <div className="chord-list chord-shapes" role="group" aria-label="모양">
             {shapes.length === 0 && <div className="chord-list-empty">모양 없음</div>}
             {shapes.map((sh) => (
-              <button key={sh.key} className="chord-item chord-shape-item" aria-pressed={sh.key === shapeKey} onClick={() => onPickShape(sh)}
-                title={`운지 ${sh.pattern} (6번 줄부터)`}>
+              <button key={sh.key} className="chord-item chord-shape-item" aria-pressed={!!shape && sh.key === shape.key} onClick={() => onPickShape(sh)}
+                draggable onDragStart={(e) => startChordDrag(e, chord, sh)} title={`운지 ${sh.pattern} (6번 줄부터)`}>
                 <span className="chord-shape-label">{sh.label}</span>
                 <span className="chord-shape-pattern">{sh.pattern}</span>
               </button>

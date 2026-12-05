@@ -109,7 +109,7 @@ const assert = require('assert');
   assert.equal((await saved()).measures[0].beats.filter(x => x.time === 96).length, 0);
   // 코드 표기만을 켜면 기호만 (Am을 골라 다음 칸에)
   await page.click('.chord-symbol-only');
-  await page.click('.chord-qualities .chord-item:text-is("m")');
+  await page.click('.chord-qualities .chord-item:text-is("min")');
   await page.click('body', { position: { x: 5, y: 5 } });
   await key('n'); await key('Enter');
   assert.equal((await saved()).measures[0].beats.filter(x => x.time === 144).length, 0, 'symbol only');
