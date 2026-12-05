@@ -90,6 +90,19 @@ function ChordBox({ shape }) {
   );
 }
 
+// 퀀타이즈 버튼의 음표 그림 (입력 길이 버튼과 같은 Bravura 기호). 길이(tick, 4분음표 = 48)가 음표 하나나
+// 점음표 하나로 적히면 그 기호, 아니면 null (5/4 마디처럼: 버튼에 글자를 씀)
+const NOTE_GLYPHS = {
+  192: ['', '온음표'], 96: ['', '2분음표'], 48: ['', '4분음표'],
+  24: ['', '8분음표'], 12: ['', '16분음표'], 6: ['', '32분음표'],
+};
+const DOT_GLYPH = '';
+const noteGlyph = (ticks) => {
+  if (NOTE_GLYPHS[ticks]) return { glyph: NOTE_GLYPHS[ticks][0], name: NOTE_GLYPHS[ticks][1] };
+  const plain = NOTE_GLYPHS[(ticks * 2) / 3];
+  return plain ? { glyph: plain[0] + DOT_GLYPH, name: `점${plain[1]}` } : null;
+};
+
 // 끌기 시작: 놓을 코드(와 기타 운지)를 실어 보냄
 const startChordDrag = (e, chord, shape) => {
   const data = chord.quality === NC ? { quality: NC } : { root: chord.root, quality: chord.quality, ...(chord.bass ? { bass: chord.bass } : {}) };
@@ -99,7 +112,8 @@ const startChordDrag = (e, chord, shape) => {
   e.dataTransfer.effectAllowed = 'copy';
 };
 
-// quantize = { value, options: [{ id, label, disabled }], onChange } (코드를 넣는 자리 단위, App이 정함)
+// quantize = { value, options: [{ id, label, ticks, disabled }], onChange } (코드를 넣는 자리 단위, App이 정함.
+//   ticks = 지금 커서 마디 박자에서 그 단위의 길이: 버튼에 그 길이의 음표 그림)
 // shape = 그림에 그릴 기타 모양 (모양 열의 것이거나 악보 한 열의 운지), shapes = 모양 열 (피아노는 null)
 export default function ChordPanel({
   chord, theme, symbolOnly, onToggleSymbolOnly, onPickRoot, onPickQuality, onSearchChord, onSubmit, selectedSymbol,
@@ -143,14 +157,21 @@ export default function ChordPanel({
           <input className="input-box chord-search" type="text" value={text} onChange={onChange} onKeyDown={onKeyDown}
             placeholder="검색: GM7, C/E" aria-label="코드 검색" spellCheck={false} autoComplete="off" />
           {quantize && (
-            <label className="chord-quantize-row"
-              title="코드 퀀타이즈: 코드를 넣는 자리 단위 (Enter, 끌어다 놓기, 클릭한 커서). 3/4처럼 분자가 홀수인 박자는 반 마디 대신 박">
-              <span className="tool-label">퀀타이즈</span>
-              <select className="input-box chord-quantize" aria-label="코드 퀀타이즈" value={quantize.value}
-                onChange={(e) => { quantize.onChange(e.target.value); e.target.blur(); }}>
-                {quantize.options.map((q) => <option key={q.id} value={q.id} disabled={q.disabled}>{q.label}</option>)}
-              </select>
-            </label>
+            <div className="chord-quantize-row">
+              <span className="tool-label" title="코드 퀀타이즈: 코드를 넣는 자리 단위 (Enter, 끌어다 놓기, 클릭한 커서)">퀀타이즈</span>
+              <span className="toggle-group chord-quantize" role="group" aria-label="코드 퀀타이즈">
+                {quantize.options.map((q) => {
+                  const note = noteGlyph(q.ticks);
+                  return (
+                    <button key={q.id} data-unit={q.id} aria-pressed={quantize.value === q.id} disabled={q.disabled}
+                      onClick={() => quantize.onChange(q.id)} aria-label={q.label}
+                      title={q.disabled ? `${q.label}: 3/4처럼 분자가 홀수인 박자에서는 박을 씀` : `${q.label}${note ? ` (${note.name})` : ''}`}>
+                      {note ? <span className="note-icon" aria-hidden="true">{note.glyph}</span> : q.label}
+                    </button>
+                  );
+                })}
+              </span>
+            </div>
           )}
           <button className="tool-button advance-toggle chord-symbol-only" aria-pressed={symbolOnly} onClick={onToggleSymbolOnly}
             title="켜면 악보에 코드 기호만 넣음. 끄면 구성음도 같이 넣음">코드 표기만</button>

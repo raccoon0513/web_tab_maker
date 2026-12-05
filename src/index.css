@@ -17,7 +17,7 @@
          #toolbar-view           오선보·둘 다·TAB·튜토, 높은음/큰보표, 나눔
          #toolbar-tone           삼각파/기타음, 음색 슬라이더(.tone-slider),
                                  EQ 노브(.eq-knob: .eq-knob-dial 다이얼 그림, .eq-knob-value L/M/H 값)
-         #toolbar-file           열기, MIDI 가져오기, MIDI 내보내기, 저장, 새 악보
+         #toolbar-file           MIDI 가져오기, MIDI 내보내기, 악보 파일(JSON) 열기, 저장, 새 악보
          #toolbar-display        밝은/어두운 화면, 단축키 안내
        .tool-button            아이콘·글자 버튼
        .toggle-group           붙어 있는 토글 버튼 묶음 (눌린 버튼 = aria-pressed)
@@ -56,7 +56,8 @@
            .playhead               재생 위치 세로선
      .chord-panel            코드 모드 오른쪽 창 (도구 줄과 상태 줄 사이에 붙어 있음)
        .chord-panel-top        윗줄: .chord-panel-info(.chord-current 지금 코드 이름, .chord-search 검색칸,
-                               .chord-quantize-row 퀀타이즈(.chord-quantize 선택 상자), .chord-symbol-only "코드 표기만" 토글)
+                               .chord-quantize-row 퀀타이즈(.chord-quantize 음표 그림 버튼 묶음: 마디 / 반 마디 / 박 / 반 박,
+                               그 박자에서의 길이 음표. 상태 줄 .length-cell과 같은 모양), .chord-symbol-only "코드 표기만" 토글)
                                + .chord-picture 코드 그림(끌어서 악보에 놓기,
                                .chord-picture-staff 작은 오선보(피아노), .chord-box 기타 코드 그림:
                                .chord-box-nut 너트, .chord-box-fret 시작 프렛 "3fr", .chord-box-mark o/x, .chord-box-dot 누르는 자리)
@@ -342,8 +343,11 @@ body {
 .chord-search { width: 100%; box-sizing: border-box; padding: 0 6px; }
 .chord-current { font-size: 20px; font-weight: 700; line-height: 26px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chord-symbol-only { align-self: flex-start; }
-.chord-quantize-row { display: flex; align-items: center; gap: 6px; }
-.chord-quantize-row .chord-quantize { flex: 1; min-width: 0; }
+.chord-quantize-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; color: var(--muted); }
+.chord-quantize-row .tool-label { white-space: nowrap; }
+/* 상태 줄 길이 칸(.length-cell)과 같은 작은 버튼 */
+.chord-quantize button { height: 20px; min-width: 24px; padding: 0 4px; overflow: hidden; white-space: nowrap; }
+.chord-quantize button:disabled { opacity: 0.4; cursor: default; }
 .chord-picture {
   flex: none;
   width: 116px;

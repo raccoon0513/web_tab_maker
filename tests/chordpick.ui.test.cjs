@@ -69,6 +69,9 @@ const assert = require('assert');
   const order = await page.$$eval('.chord-panel-info > *', es => es.map(e => e.className.split(' ').find(c => c.startsWith('chord-'))));
   assert.deepEqual(order, ['chord-current', 'chord-search', 'chord-quantize-row', 'chord-symbol-only']);
   assert.equal(await page.locator('.toolbar .chord-quantize').count(), 0);
+  // 툴바 파일 묶음: 악보 파일(JSON) 열기는 MIDI 내보내기 바로 오른쪽
+  const files = await page.$$eval('#toolbar-file > *', es => es.map(e => e.title));
+  assert.equal(files.indexOf('저장해 둔 악보 파일(JSON) 열기'), files.findIndex(t => t.startsWith('악보를 MIDI 파일로 내보내기')) + 1, JSON.stringify(files));
   // 종류 열: 묶음 이름 없음, 메이저·마이너는 maj, min (악보 기호는 C, Cm 그대로)
   assert.equal(await page.locator('.chord-group-label').count(), 0);
   const qualities = await page.$$eval('.chord-qualities > *', es => es.map(e => e.textContent));

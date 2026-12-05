@@ -24,6 +24,10 @@ const assert = require('assert');
   const current = () => page.textContent('.chord-current');
   const lineWidth = () => page.$eval('.score-line', e => e.getBoundingClientRect().width);
   const pressedIn = (sel) => page.$$eval(`${sel} .chord-item[aria-pressed="true"]`, es => es.map(e => e.textContent));
+  // 퀀타이즈 버튼 묶음: 눌린 단위, 단위 고르기, 버튼마다 음표 그림(없으면 글자)
+  const quant = () => page.getAttribute('.chord-quantize button[aria-pressed="true"]', 'data-unit');
+  const pickQuant = (unit) => page.click(`.chord-quantize button[data-unit="${unit}"]`);
+  const quantGlyphs = () => page.$$eval('.chord-quantize button', es => es.map(e => e.textContent));
 
   // A: 컴퓨터 건반 입력이 켜져 있으면 안 됨 (A는 건반 키가 아니라 음도 안 들어감)
   await page.keyboard.press('a');
@@ -41,9 +45,10 @@ const assert = require('assert');
   });
   assert.ok(Math.abs(geo.panel.top - geo.tool.bottom) <= 1 && Math.abs(geo.panel.bottom - geo.status.top) <= 1 && Math.abs(geo.panel.right - geo.w) <= 1, JSON.stringify(geo));
   assert.equal(geo.panel.width, 280);
-  // 퀀타이즈: 창 안에, 기본 마디
+  // 퀀타이즈: 창 안의 음표 그림 버튼 묶음, 기본 마디. 4/4 = 온음표 / 2분 / 4분 / 8분
   assert.equal(await page.locator('.chord-panel .chord-quantize').count(), 1);
-  assert.equal(await page.inputValue('.chord-quantize'), 'measure');
+  assert.equal(await quant(), 'measure');
+  assert.deepEqual(await quantGlyphs(), ['', '', '', '']);
   assert.equal(await current(), 'C');
 
   // 근음 키(고르기만): B = G, 종류 클릭 → GM7
@@ -65,7 +70,8 @@ const assert = require('assert');
   assert.deepEqual(await chordsIn(0), [[0, 'Ab', 'M7', '']]);
 
   // 퀀타이즈 = 박, 검색칸: 이름 전체 → 바로 고름, Enter로 커서 칸에 넣고 전진
-  await page.selectOption('.chord-quantize', 'beat');
+  await pickQuant('beat');
+  assert.equal(await quant(), 'beat');
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
   assert.equal(await pos(), '2마디 3박');
   await page.click('.chord-search'); await page.keyboard.type('Am7/G');
@@ -145,12 +151,14 @@ const assert = require('assert');
   assert.deepEqual(await chordsIn(1), [[0, 'A', 'm7', '']], 'dropped the panel chord (Am7)');
 
   // 3/4 마디: 반 마디를 막고 박을 씀
-  await page.selectOption('.chord-quantize', 'half');
-  assert.equal(await page.inputValue('.chord-quantize'), 'half');
+  await pickQuant('half');
+  assert.equal(await quant(), 'half');
   for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight');   // 2마디 1박 → 3마디 1박
   assert.equal(await pos(), '3마디 1박');
-  assert.equal(await page.inputValue('.chord-quantize'), 'beat');
-  assert.equal(await page.$eval('.chord-quantize option[value="half"]', o => o.disabled), true);
+  assert.equal(await quant(), 'beat');
+  assert.equal(await page.$eval('.chord-quantize button[data-unit="half"]', o => o.disabled), true);
+  // 3/4: 마디 = 점2분, (막힌) 반 마디 = 점4분, 박 = 4분, 반 박 = 8분
+  assert.deepEqual(await quantGlyphs(), ['', '', '', '']);
   await page.keyboard.press('Enter');
   assert.equal(await pos(), '3마디 2박', 'beat step in 3/4');
   assert.equal(await page.evaluate(() => localStorage.getItem('tabEditorChordQuantize')), 'half', 'choice kept');

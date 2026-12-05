@@ -3039,10 +3039,6 @@ export default function TabEditor() {
         <div className="spacer" />
 
         <div id="toolbar-file" className="tool-group" role="group" aria-label="파일">
-          <label className="tool-button" title="저장해 둔 악보 파일(JSON) 열기">
-            <IconOpen />
-            <input type="file" accept=".json" style={{ display: 'none' }} onChange={handleImportJSON} />
-          </label>
           <label className="tool-button" title="MIDI 파일을 원곡으로 가져오기 (기타 악보는 그대로)">
             <IconMidi />MIDI 가져오기
             <input type="file" accept=".mid,.midi,audio/midi,audio/x-midi" style={{ display: 'none' }} onChange={handleImportMidi} />
@@ -3051,6 +3047,10 @@ export default function TabEditor() {
             title="악보를 MIDI 파일로 내보내기. 기타는 줄마다 채널을 나눠 담아, 이 사이트로 다시 가져오면 TAB 그대로">
             <IconMidi />MIDI 내보내기
           </button>
+          <label className="tool-button" title="저장해 둔 악보 파일(JSON) 열기">
+            <IconOpen />
+            <input type="file" accept=".json" style={{ display: 'none' }} onChange={handleImportJSON} />
+          </label>
           <button className="tool-button" onClick={handleExportJSON} title="악보를 파일(JSON)로 저장"><IconSave /></button>
           <button className="tool-button" onClick={handleResetScore} title="새 악보 (지금 악보를 지우고 새로 시작)"><IconNew /></button>
         </div>
@@ -3127,7 +3127,11 @@ export default function TabEditor() {
           onSubmit={submitChordSearch} selectedSymbol={!!selectedChord}
           quantize={{
             value: effectiveQuantize(cursorTimeSig, chordQuantize),
-            options: CHORD_QUANTIZE.map(q => ({ ...q, disabled: q.id === 'half' && !halfMeasureAllowed(cursorTimeSig) })),
+            options: CHORD_QUANTIZE.map(q => ({
+              ...q,
+              ticks: q.id === 'half' ? timeSigLength(cursorTimeSig) / 2 : chordUnitTicks(cursorTimeSig, q.id),
+              disabled: q.id === 'half' && !halfMeasureAllowed(cursorTimeSig),
+            })),
             onChange: setChordQuantize,
           }}
           shapes={panelShapes} shape={panelShapes ? pickedShape(chordSel, panelShapes) : null} onPickShape={pickShape} />

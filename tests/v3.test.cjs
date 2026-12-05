@@ -72,7 +72,7 @@ const notesAt = (d, mi, t) => [...d.measures[mi].beats.find(b => b.time === t).n
   // 9) 예전 v2 JSON 파일 불러오기 → v3로 변환
   const v2 = { version: 2, bpm: 77, measures: [{ id: 1, timeSig: { num: 3, den: 4 }, beats: [{ time: 0, duration: 48, notes: { 6: 0, 1: 'X' }, sustain: { 6: 144 } }] }] };
   fs.writeFileSync(output('old_v2.json'), JSON.stringify(v2));
-  await page.setInputFiles('input[type=file]', output('old_v2.json')); await page.waitForTimeout(200);
+  await page.setInputFiles('input[type=file][accept=".json"]', output('old_v2.json')); await page.waitForTimeout(200);
   d = await read(page);
   assert.equal(d.version, 4); assert.equal(d.bpm, 77);
   assert.deepEqual(notesAt(d, 0, 0), [{ string: 1, mute: true }, { pitch: 40, string: 6, sustain: 144 }]);
