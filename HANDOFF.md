@@ -74,8 +74,9 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 - 작업 트리 깨끗함. 테스트 46개 통과.
 - **기타 편곡 1·2단계 끝** (솔로 핑거스타일). 실제 곡에서 찾은 다음 개선 후보(멜로디 옥타브 내리기, 피아노 줄기 보완)는 `CLAUDE.md` 다음 할 일 3번.
 - 시험용 실제 곡 MIDI는 사용자가 따로 보관한다 (이 저장소에는 없음, 공개 저장소라 곡 이름도 적지 않음). 사이트 "MIDI 가져오기"로 열어 봄.
-- **배포됨 (2026-12-02)**: `83d673c`(기타 편곡 2단계)까지 사이트에 있다 (gh-pages `d737271`, https://raccoon0513.github.io/web_tab_maker/).
-  그 뒤 작업(`c7db3c3` 끌기 선택 막기, 악기 전환 창, 원곡 같이 재생, 코드 모드 0~5단계)은 아직 사이트에 없다. 다시 `npm run deploy` (사용자 요청 시).
+- **배포됨 (2026-12-05)**: `93cdb49`(코드 모드 0~5단계, 문서 정리)까지 사이트에 있다 (gh-pages `ad4c26c`, https://raccoon0513.github.io/web_tab_maker/).
+  그 뒤 작업은 다시 `npm run deploy` (사용자 요청 시). 이 PC처럼 git 사용자 설정이 없으면 설정을 바꾸지 말고
+  그 명령에만 `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`/`GIT_COMMITTER_NAME`/`GIT_COMMITTER_EMAIL` 환경 변수를 붙여 실행한다.
 - **코드 모드 0~5단계 끝 (2026-12-05)**: `CHORD_MODE_PLAN.md` 12장 순서대로 단계마다 커밋. 자동 테스트와 스크린샷으로만 확인했고,
   사용자가 직접 써 보지는 않았다. 기타 모양 계산 결과(특히 두 번째 이후 모양)가 어색하면 `chordShapes.js` 점수를 고칠 것.
 - **원곡 같이 재생**: 테스트(만든 소리와 .json)와 실제 곡 자동 확인(tab_song_box 두 곡, 예약 시각 오차 0ms, 튜토 포함)은 통과.
