@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 54개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 56개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -40,12 +40,13 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/index.css` | 모든 스타일. 맨 위에 **화면 목차**(어느 부분 = 어느 클래스), 테마 색 변수 |
 | `src/lib/scoreModel.js` | 악보 데이터 형식, 저장/불러오기, 옛 형식 변환, 시간(tick) 계산 |
 | `src/lib/chords.js` | 코드 기호: 근음·종류 표(`ROOT_CHOICES`, `QUALITIES`), 이름 쓰기·읽기(`chordName`, `parseChordName`), 구성음, 반음 옮기기, 악보 안의 자리(`setChordAt`, `flattenChords`, `layoutChords`), 음에서 코드 알아보기(`recognizeChord`) |
+| `src/lib/keys.js` | 조 (`REHARM_PLAN.md` 2장): 마디의 `key`, 코드 창 조 목록(`MAJOR_TONICS`, `MINOR_TONICS`), 이름(`keyName`), 마디의 조 `keyAt`, 조가 바뀌는 마디 `keyChanges`, 조 바꾸기 `setKeyAt`(앞과 같은 조는 지움) |
 | `src/lib/guitar.js` | 기타 지식: 튜닝, 프렛 계산, `noteId`, `playableOn`, 입력할 때 줄 고르기 `lowestFretString` |
 | `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기, 음 하나 넣기 `addNoteAt`(마이크) |
 | `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐. 편곡 모드(`arrange`)는 음을 빼거나 베이스를 옥타브 올릴 수 있음 |
 | `src/lib/guitarArrange.js` | 기타 편곡 1단계 `arrangeForGuitar`: 음역 맞추기(`foldRange`) + 손에 맞추기(편곡 모드 배치). 원곡 → 기타 변환과 "기타용으로 정리" 버튼이 씀 |
 | `src/lib/guitarReduce.js` | 기타 편곡 2단계 `reduceForGuitar`: 원곡을 멜로디 + 베이스 + 화음으로 덜어냄 (솔로 편곡). 기타 변환 옵션 목록·기본값·검사, 편집기 악보 → 원곡 모양 `scoreToSource`도 여기 |
-| `src/components/ChordPanel.jsx` | 코드 모드 오른쪽 창: 지금 코드 이름, 검색칸, 퀀타이즈, "코드 표기만" 토글, 그림(피아노 작은 오선보, 기타 코드 그림 `ChordBox`), 근음·종류·모양(기타) 열. 그림과 목록을 끌어서 악보에 놓기. 맨 아래 반주 줄(피아노·기타, 패턴 목록이 다름) |
+| `src/components/ChordPanel.jsx` | 코드 모드 오른쪽 창: 맨 위 조 줄, 지금 코드 이름, 검색칸, 퀀타이즈, "코드 표기만" 토글, 그림(피아노 작은 오선보, 기타 코드 그림 `ChordBox`), 근음·종류·모양(기타) 열. 그림과 목록을 끌어서 악보에 놓기. 맨 아래 반주 줄(피아노·기타, 패턴 목록이 다름) |
 | `src/lib/accompany.js` | 반주 만들기 (`ACCOMP_PLAN.md`): 코드 시간표, 멜로디 읽기, 피아노 왼손 패턴 6개, 음 배치(`voiceChord`), 기타 패턴 4개와 코드 모양 고르기(`voiceGuitar`), 자동 고르기(`choosePattern`), 악보에 합치기(`applyAccompaniment`, `acc` 표시)·지우기(`clearAccompaniment`), 반주 줄 버튼 상태(`accompanyScope`)·알림(`accompanySummary`) |
 | `src/lib/chordShapes.js` | 기타 코드 모양 계산 `guitarShapes`: 개방 코드, 6·5·4번 줄 근음 모양(손 폭 4프렛), 모양 → 음 `shapeNotes`, 악보 운지 → 모양 `shapeFromNotes`·`shapeFromFrets` |
 | `src/components/GuitarSwitchDialog.jsx` | 피아노 → 기타로 바꿀 때 묻는 창 (그대로 / 칠 수 있게 / 솔로 편곡) |
@@ -71,8 +72,9 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 
 ```
 { version: 4, bpm, measures: [Measure], instrument?: 'piano', source?: Source }
-Measure = { id, timeSig: { num, den }, beats: [Beat], chords?: [Chord] }
+Measure = { id, timeSig: { num, den }, beats: [Beat], chords?: [Chord], key?: Key }
 Chord   = { time, root, quality, bass? }                // 코드 기호 (음과 따로 있는 코드 줄)
+Key     = { tonic, mode: 'major' | 'minor' }            // 이 마디부터의 조
 Beat    = { time, duration, notes: [Note], tieId? }      // 같은 순간에 치는 음 묶음
 Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: true }
 ```
@@ -95,6 +97,9 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
 - `chords`(2026-12-05, version 4): 마디 안 `time`에 코드 기호. `root`는 음이름 표기 그대로('C#', 'Eb'), `quality`는 종류 id
   (`maj`, `m`, `M7`, `m7b5`, `69`, `NC` 등, chords.js `QUALITIES`), `bass`는 슬래시 코드의 베이스음. N.C.는 `root` 없음.
   한 자리에 하나, 시간순. 없으면 필드 없음. version 3 파일은 코드 없는 악보로 읽음. `source.chords`는 원곡(MIDI 글자 표시)의 코드 `[{ tick, ... }]`.
+- `key`(2026-12-08, version 4 그대로, 선택 필드): 그 마디부터 다음 `key`가 있는 마디 앞까지의 조. `tonic`은 음이름('G', 'Bb', 'F#').
+  조는 마디 첫머리에서만 바뀜. 앞과 같은 조는 저장하지 않음(`setKeyAt`). 없으면 조 없음. 불러올 때 못 쓰는 값은 버림(`withKey`).
+  박자표처럼 마디 틀에 붙어 있어서 음을 당기거나 복제해도 그 마디에 남음.
 - 옛 형식(v1, v2)은 불러올 때 자동 변환. 읽을 수 없는 저장 데이터는 `tabEditorScore.unreadable`로 백업.
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
   `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션),
@@ -285,6 +290,14 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
   - 이름이 긴 기호가 짧은 칸에 있으면 마디를 시간 비율만큼 넓히고(`chordMinWidth`: 기호마다 다음 기호까지의 시간 몫 × 폭 ≥ 글자 폭),
     그래도 모자라면 그릴 때 앞 기호 글자 끝 뒤로 밈.
 
+**조** (2026-12-08, 리하모니제이션 0단계, 기획 `REHARM_PLAN.md` 2장. 사용자 결정 "조는 사용자가 정하고, 중간에 바꿀 수 있게")
+- 코드 창 맨 위 조 줄(`.chord-key-row`): 드롭다운 하나(첫 줄 + 장조 12 + 단조 12). 커서가 있는 마디의 조를 보여 주고, 고르면 **그 마디부터** 바뀜.
+  첫 줄은 1마디나 앞에 조가 없으면 "조 없음", 아니면 "앞과 같음 (G장조)" = 그 마디의 조바꿈을 지움. 고르면 칸에서 나옴(단축키가 바로 됨).
+  되돌리기 한 번. 알림: "5마디부터 E단조로 바꿨습니다.", "5마디부터 앞과 같은 조(G장조)로 바꿨습니다.", 이미 그 조면 "6마디는 이미 E단조입니다."
+- 검은 건반 으뜸음 표기: 장조 Db Eb F# Ab Bb, 단조 C# Eb F# G# Bb.
+- 악보: 조가 바뀌는 마디의 마디 번호 오른쪽에 조 이름(`.key-label`, 11px, 색 `--key-text` 초록). 마디 번호보다 3px 위
+  (줄 첫 마디의 높은음자리표 꼭대기에 닿지 않게, 화면 테스트가 픽셀로 확인). 모든 모드·보기에서 보임. 조표(#·b 묶음)는 그리지 않음.
+
 **반주 만들기** (2026-12-05 ~ 12-07, 기획 `ACCOMP_PLAN.md`, 0~3단계 끝. 피아노·기타)
 - 코드 창 맨 아래 반주 줄(`.chord-accomp-row`): 패턴 드롭다운(피아노: 자동 / 블록 / 박마다 화음 / 베이스 + 화음 / 알베르티 / 펼침화음 / 8비트 근음,
   기타: 자동 / 스트럼 / 아르페지오 / 트래비스 / 붐-칙. 악기마다 따로 브라우저에 기억) + 만들기 + 지우기. 범위는 선택 구간이 있으면 그 구간(음 시작이 구간 안), 없으면 곡 전체 (버튼 title에 적음).
@@ -371,6 +384,7 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
 - 소리는 삼각파와 기타음뿐.
 - 원곡 같이 재생은 박 번호로 맞추므로, 편집으로 음 위치를 당기거나 밀면(Delete, 박자표 변경 등) 그 뒤부터 원곡과 어긋남.
   재생 속도(연습용 느리게) 없음, 원곡 소리 파일은 새로고침하면 다시 열어야 함.
+- 조(`key`)는 MIDI로 내보내거나 가져오지 않고(key signature는 리하모니 나중 단계), 원곡 → 악보 변환은 조 없는 새 악보를 만듦. 조표도 그리지 않음.
 
 ## 다음 할 일 (사용자와 정한 순서 후보)
 
@@ -402,7 +416,7 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
    기획 `ACCOMP_PLAN.md` (정한 것: 버튼은 코드 모드 창 안, 피아노 먼저, 이미 있는 음은 모두 멜로디, 큰보표 따로 그리기를 0단계로).
    0단계(큰보표 오선마다 자기 길이), 1단계(계산 `src/lib/accompany.js`, 기획 10장), 2단계(코드 창 반주 줄, 기획 11장),
    3단계(기타 패턴 4개, 기획 12장)는 끝남. 다음은 4단계(원곡 코드 + 멜로디 트랙으로 "코드로 반주" 변환 옵션, 기획 7장).
-   그 뒤 갈래 후보(사용자): 코드 리하모니제이션, 서버에서 곡의 코드 추출.
+   그 뒤 갈래 후보(사용자): 코드 리하모니제이션(시작함, 아래 8번), 서버에서 곡의 코드 추출.
    - ~~원곡 같이 재생 1단계~~ (끝남, 2026-12-03. 위 "원곡 같이 재생", 테스트 `audioSync.test.mjs`, `sync.ui.test.cjs`).
      실제 곡(tab_song_box의 음원 + MIDI + .json)으로 귀로 확인은 아직 안 함.
      ~~튜토에서도 원곡~~ (끝남, 2026-12-04). 다음 후보: 소리 파일을 브라우저에 저장(IndexedDB), 연습용 재생 속도(원곡은 음높이 유지), 박 번호 대신 편집을 따라가는 맞춤.
@@ -415,3 +429,6 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
    사용자 결정(2026-12-08): "음성으로 녹음 테스트는 여기까지, 여기서 만족". 개선안이 생각나면 그때 고침 (먼저 꺼내지 않음).
 6. ~~컴퓨터 키보드 피아노 입력 켜고 끄기 (`Alt+K`)~~ (끝남, 2026-12-05. 위 "입력"의 "컴퓨터 키보드 입력 켜고 끄기", 테스트 `keyboard.test.cjs`).
    `Alt+←→`는 브라우저 뒤로/앞으로라 쓰지 않음.
+8. **코드 리하모니제이션 (진행 중, 2026-12-08 사용자 결정 "A안")**: 실용음악 지식으로 코드를 바꿔 볼 후보를 코드 창에서 추천.
+   기획 `REHARM_PLAN.md` (정한 것: 코드 창 안 목록(A안), 코드 사이에 끼워 넣기(ii-V-I 등), 조는 사용자가 정하고 중간에 바꿈,
+   손대지 않은 반주·구성음은 리하모니를 따라 바뀜). 0단계(조) 끝남. 다음 1단계(계산 `src/lib/reharm.js`, 기획 3~5장).

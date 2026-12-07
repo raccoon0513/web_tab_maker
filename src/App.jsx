@@ -51,6 +51,7 @@ import {
 import { guitarShapes, shapeNotes, sameShapeNotes, shapeFromNotes, shapeFromFrets } from './lib/chordShapes';
 import { accompany, clearAccompaniment, accompanyScope, accompanySummary, patternsFor, AUTO_PATTERN } from './lib/accompany';
 import ChordPanel, { CHORD_PANEL_WIDTH, CHORD_DRAG_TYPE } from './components/ChordPanel';
+import { keyAt, keyChanges, keyChoiceId, keyName, parseKeyId, setKeyAt } from './lib/keys';
 
 // --- 상수 모음 ---
 const DEFAULT_BPM = 120;
@@ -2652,7 +2653,7 @@ export default function TabEditor() {
     if (restoring && restoring.score === score && restoring.instrument === instrument) { restoringRef.current = null; return; }
     if (!last || (last.score === score && last.instrument === instrument)) return;
     const onlyEmptyMeasuresAdded = last.instrument === instrument && score.length > last.score.length
-      && score.slice(last.score.length).every(m => m.beats.length === 0 && !(m.chords && m.chords.length))
+      && score.slice(last.score.length).every(m => m.beats.length === 0 && !(m.chords && m.chords.length) && !m.key)
       && JSON.stringify(score.slice(0, last.score.length)) === JSON.stringify(last.score);
     if (onlyEmptyMeasuresAdded) return;
     // 같은 녹음의 다음 음: 녹음 전 모습이 이미 쌓여 있음
@@ -2775,6 +2776,29 @@ export default function TabEditor() {
     if (result.removed === 0) { showStatus('지울 반주 음이 없습니다.', true); return; }
     setScore(result.score);
     showStatus(`반주 ${result.removed}음을 지웠습니다.`);
+  };
+
+  // --- 조 (REHARM_PLAN.md 2장): 코드 창 맨 위 조 줄. 커서가 있는 마디부터 바뀜 (되돌리기 한 번) ---
+  // value = 그 마디에서 조가 바뀌면 그 조, 아니면 'same'(앞과 같음 / 조 없음)
+  const keyRow = useMemo(() => {
+    if (editorMode !== 'CHORD' || isTutorialView) return null;
+    const mi = cursor.mIndex;
+    const own = keyChanges(score).find(k => k.mIndex === mi);
+    return { value: own ? keyChoiceId(own.key) : 'same', prev: mi > 0 ? keyAt(score, mi - 1) : null, measure: mi + 1 };
+  }, [editorMode, isTutorialView, score, cursor.mIndex]);
+  const changeKey = (id) => {
+    const mi = cursor.mIndex;
+    const next = setKeyAt(score, mi, id === 'same' ? null : parseKeyId(id));
+    if (next === score) {
+      const cur = keyAt(score, mi);
+      showStatus(`${mi + 1}마디는 이미 ${cur ? keyName(cur) : '조 없음'}입니다.`);
+      return;
+    }
+    setScore(next);
+    const now = keyAt(next, mi);
+    showStatus(id === 'same'
+      ? `${mi + 1}마디부터 ${now ? `앞과 같은 조(${keyName(now)})로` : '조 없음으로'} 바꿨습니다.`
+      : `${mi + 1}마디부터 ${keyName(now)}로 바꿨습니다.`);
   };
 
   const handleKeyDown = useCallback((e) => {
@@ -3326,7 +3350,8 @@ export default function TabEditor() {
           accomp={accompScope && {
             pattern: accompPattern, onPattern: setAccompPattern, onMake: makeAccompaniment, onClear: removeAccompaniment,
             rangeLabel: inputRange ? '선택 구간' : '곡 전체', hasChords: accompScope.hasChords, accNotes: accompScope.accNotes,
-          }} />
+          }}
+          keyRow={keyRow && { ...keyRow, onChange: changeKey }} />
       )}
       </div>
 

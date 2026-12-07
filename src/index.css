@@ -41,6 +41,7 @@
              .score-overlay          그 위에 겹친 표시 층 (클릭도 여기서 받음)
                .score-measure          마디 하나의 표시 묶음
                  .measure-number         마디 번호
+                 .key-label              조가 바뀌는 마디의 조 이름 (G장조). 마디 번호 오른쪽, 색 = --key-text
                  .chord-symbol           코드 기호 (Am, G7). 맨 위 오선 위, TAB만 보기는 TAB 위
                                          (.is-selected 코드 모드에서 고른 기호, .chord-symbol-box 그 테두리)
                  .score-cursor           커서: 다음 음이 들어갈 자리 (반투명 파란 막대)
@@ -55,6 +56,7 @@
            .select-marquee         선택 모드에서 끌어서 만드는 네모 (걸린 음이 선택됨)
            .playhead               재생 위치 세로선
      .chord-panel            코드 모드 오른쪽 창 (도구 줄과 상태 줄 사이에 붙어 있음)
+       .chord-key-row          맨 위 조 줄: .chord-key 조 고르기 (커서가 있는 마디부터. 첫 줄 = 조 없음 / 앞과 같음)
        .chord-panel-top        윗줄: .chord-panel-info(.chord-current 지금 코드 이름, .chord-search 검색칸,
                                .chord-quantize-row 퀀타이즈(.chord-quantize 음표 그림 버튼 묶음: 마디 / 반 마디 / 박 / 반 박,
                                그 박자에서의 길이 음표. 상태 줄 .length-cell과 같은 모양), .chord-symbol-only "코드 표기만" 토글)
@@ -111,6 +113,7 @@
   --accent-text: #ffffff;
   --play: #c4432f;          /* 진행 바, 녹음, 오류 */
   --moved: #8a3fc0;         /* 편곡이 옥타브를 옮긴 음 (선택 파랑, 오류 빨강과 구별) */
+  --key-text: #1d7a58;      /* 악보의 조 이름 (코드 기호 검정, 마디 번호 회색과 구별) */
   --key-white: #f7f7f7;
   --key-black: #2a2d31;
   --roll-note: #2c6bb0;     /* 튜토리얼 막대와 눌린 건반 */
@@ -133,6 +136,7 @@
   --accent-text: #10243b;
   --play: #ef6a52;
   --moved: #c08cf2;
+  --key-text: #5cc79c;
   --key-white: #c9ccd0;
   --key-black: #17181a;
   --roll-note: #5b98dd;
@@ -340,6 +344,17 @@ body {
   background: var(--chrome);
   border-left: 1px solid var(--line);
 }
+.chord-key-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+.chord-key-row .tool-label { white-space: nowrap; }
+.chord-key { flex: 1; min-width: 0; }
 .chord-panel-top {
   flex: none;
   display: flex;
@@ -410,6 +425,13 @@ body {
 .chord-shape-pattern { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chord-shape-item[aria-pressed='true'] .chord-shape-pattern { color: var(--accent-text); }
 .chord-list-empty { padding: 8px; font-size: 12px; color: var(--muted); }
+
+/* 조가 바뀌는 마디의 조 이름: 마디 번호 줄, 코드 기호와 다른 색 */
+.score-overlay .key-label {
+  fill: var(--key-text);
+  font-size: 11px;
+  font-weight: 600;
+}
 
 /* 코드 기호: 악보 글자색, 조금 굵게 */
 .score-overlay .chord-symbol {

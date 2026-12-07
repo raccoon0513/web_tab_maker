@@ -16,6 +16,7 @@ import { Renderer } from 'vexflow/bravura';
 import { engrave, timeToX, xToTime, chordRowY, chordLabelWidth, LINE_WIDTH } from '../lib/notation';
 import { buildMeasureStarts } from '../lib/scoreModel';
 import { chordsOf, chordName } from '../lib/chords';
+import { keyChanges, keyName } from '../lib/keys';
 import { CHORD_DRAG_TYPE } from './ChordPanel';
 
 const CURSOR_HALF_WIDTH = 9;
@@ -59,6 +60,8 @@ export default function ScoreView({
   const [marquee, setMarquee] = useState(null); // 선택 모드 끌기 네모 { left, top, width, height } (화면 좌표)
   const engraving = useMemo(() => engrave(score, view, tieInfo, theme, notation, lineWidth), [score, view, tieInfo, theme, notation, lineWidth]);
   const measureStarts = useMemo(() => buildMeasureStarts(score), [score]);
+  // 조가 바뀌는 마디 → 조 (마디 번호 오른쪽에 조 이름)
+  const keyByMeasure = useMemo(() => new Map(keyChanges(score).map(({ mIndex, key }) => [mIndex, key])), [score]);
   const overlayRefs = useRef([]);
   const dragRef = useRef(null);
   const vfRefs = useRef([]);
@@ -254,6 +257,13 @@ export default function ScoreView({
                   <text className="measure-number" x={m.x0 + 3} y={numberY} fontSize="10" fontStyle="italic" style={{ fill: 'var(--muted)' }}>
                     {m.mIndex + 1}
                   </text>
+                  {/* 조가 바뀌는 마디: 조 이름 (마디 번호 글자 끝에서 조금 띄움). 줄 첫 마디의 높은음자리표 꼭대기에
+                      닿지 않게 번호보다 3px 위 (그래도 코드 기호 줄과는 떨어져 있음) */}
+                  {keyByMeasure.has(m.mIndex) && (
+                    <text className="key-label" x={m.x0 + 3 + String(m.mIndex + 1).length * 6 + 5} y={numberY - 3}>
+                      {keyName(keyByMeasure.get(m.mIndex))}
+                    </text>
+                  )}
 
                   {/* 코드 기호 (음과 따로 있는 코드 줄): 맨 위 오선 위, TAB만 보기는 TAB 위. 글자 왼쪽 끝 = 그 박 */}
                   {(() => { let right = -Infinity; return chordsOf(score[m.mIndex]).map((c) => {

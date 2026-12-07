@@ -1,5 +1,6 @@
 // 코드 모드 오른쪽 창 (CHORD_MODE_PLAN.md 2장)
 //
+//   맨 위 줄     조 (REHARM_PLAN.md 2장): 커서가 있는 마디부터의 조. 첫 줄 = 조 없음(1마디, 앞에 조가 없을 때) / 앞과 같음
 //   윗줄 (작게)  왼쪽: 지금 고른 코드 이름 / 검색칸 / 퀀타이즈 / "코드 표기만" 토글.  오른쪽: 지금 코드의 그림
 //   아랫줄       근음 열 / 종류 열 (기타는 모양 열이 더 붙음). 열마다 따로 스크롤
 //   맨 아래 줄   반주 (ACCOMP_PLAN.md 5장, 기타는 12장): 패턴 고르기(피아노·기타 목록이 다름) / 만들기 / 지우기
@@ -15,6 +16,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Renderer, Stave, StaveNote, Voice, Formatter, Accidental } from 'vexflow/bravura';
 import { ROOT_CHOICES, QUALITIES, NC, chordName, parseChordName, pitchClassOf, qualitiesMatching, chordStaffKeys } from '../lib/chords';
 import { patternsFor } from '../lib/accompany';
+import { MAJOR_TONICS, MINOR_TONICS, keyId, keyName } from '../lib/keys';
 
 export const CHORD_DRAG_TYPE = 'application/x-tab-chord';
 export const CHORD_PANEL_WIDTH = 280;
@@ -118,9 +120,10 @@ const startChordDrag = (e, chord, shape) => {
 //   ticks = 지금 커서 마디 박자에서 그 단위의 길이: 버튼에 그 길이의 음표 그림)
 // shape = 그림에 그릴 기타 모양 (모양 열의 것이거나 악보 한 열의 운지), shapes = 모양 열 (피아노는 null)
 // accomp = { pattern, onPattern, onMake, onClear, rangeLabel: '선택 구간' | '곡 전체', hasChords, accNotes } (반주 줄, 없으면 줄을 안 그림)
+// keyRow = { value: 'same' | 'G:major', prev: 앞 마디까지의 조(없으면 null), measure: 커서 마디 번호(1부터), onChange } (조 줄)
 export default function ChordPanel({
   chord, theme, symbolOnly, onToggleSymbolOnly, onPickRoot, onPickQuality, onSearchChord, onSubmit, selectedSymbol,
-  quantize, shapes, shape, onPickShape, accomp,
+  quantize, shapes, shape, onPickShape, accomp, keyRow,
 }) {
   const isGuitar = Array.isArray(shapes);
   const [text, setText] = useState('');
@@ -152,6 +155,22 @@ export default function ChordPanel({
 
   return (
     <aside className="chord-panel" aria-label="코드">
+      {keyRow && (
+        <div className="chord-key-row">
+          <span className="tool-label">조</span>
+          <select className="input-box chord-key" aria-label="조" value={keyRow.value}
+            title={`조 (${keyRow.measure}마디부터)`}
+            onChange={(e) => { keyRow.onChange(e.target.value); e.target.blur(); }}>
+            <option value="same">{keyRow.prev ? `앞과 같음 (${keyName(keyRow.prev)})` : '조 없음'}</option>
+            <optgroup label="장조">
+              {MAJOR_TONICS.map((t) => <option key={t} value={keyId({ tonic: t, mode: 'major' })}>{keyName({ tonic: t, mode: 'major' })}</option>)}
+            </optgroup>
+            <optgroup label="단조">
+              {MINOR_TONICS.map((t) => <option key={t} value={keyId({ tonic: t, mode: 'minor' })}>{keyName({ tonic: t, mode: 'minor' })}</option>)}
+            </optgroup>
+          </select>
+        </div>
+      )}
       <div className="chord-panel-top">
         <div className="chord-panel-info">
           <div className="chord-current" title={selectedSymbol ? '고른 기호 (바꾸면 악보의 기호가 바뀜)' : '지금 고른 코드'}>
