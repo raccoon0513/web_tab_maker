@@ -149,6 +149,28 @@ assert.deepEqual(notesOf(noise(1, 0.2)), [], 'loud noise');
   assert.ok(ms < 1000, `10 s took ${ms}ms`);
   console.log(`pitchDetect: 10초 소리 ${Math.round(ms)}ms`);
 }
+// 4-11. 이어 부르기(연음)가 끊기지 않음 (2026-12-08, 실제 마이크에서 사용자가 겪음)
+{
+  // 소리가 작게 잡히고 크기가 출렁임 (자동 음량을 끈 마이크): 크기가 시작 문턱(MIN_RMS) 아래로 내려가도 울리는 음은 이어짐
+  const wobble = (x, depth, hz) => x.map((v, i) => v * (1 - depth * (0.5 + 0.5 * Math.sin((2 * Math.PI * hz * i) / RATE))));
+  const line = [60, 62, 64, 62, 60];
+  const quiet = wobble(cat(silence(0.2), ...line.map((m) => tone(m, 0.5, { amp: 0.045, vib: 0.4 })), silence(0.2)), 0.6, 4);
+  const got = notesOf(quiet);
+  expectNotes(got, line.map((m, i) => [0.2 + i * 0.5, 0.2 + (i + 1) * 0.5, m]), 'quiet wobbling legato', 0.045);
+  got.slice(1).forEach((n, i) => assert.equal(n.start, got[i].end, `quiet legato ${i} no gap`));
+  // 작아지며 끝나는 음: 시작 문턱 아래로 내려가도 들리는 동안은 같은 음
+  expectNotes(notesOf(cat(silence(0.2), tone(64, 1, { amp: 0.06, decay: 0.4 }), silence(0.3))), [[0.2, 0.92, 64]], 'fading tail');
+  // 음 사이 자음(소리는 있는데 높이가 없음 60ms): 앞 음이 다음 음까지 이어짐 (쉼 없음)
+  const cons = notesOf(cat(silence(0.2), tone(60, 0.4), noise(0.06, 0.05), tone(62, 0.4), silence(0.2)));
+  expectNotes(cons, [[0.2, 0.66, 60], [0.66, 1.06, 62]], 'consonant between notes');
+  assert.equal(cons[1].start, cons[0].end, 'consonant: no gap');
+  // 넓은 바이브레이션 (±1반음 6.5Hz, ±0.7반음 2초)도 한 음
+  expectNotes(notesOf(cat(silence(0.2), tone(62, 1.5, { vib: 1, vibHz: 6.5 }), silence(0.2))), [[0.2, 1.7, 62]], 'wide vibrato');
+  expectNotes(notesOf(cat(silence(0.2), tone(64, 2, { vib: 0.7 }), silence(0.2))), [[0.2, 2.2, 64]], 'long vibrato');
+  // 진짜 쉼(조용함 0.1초)은 그대로 쉼 (4-3과 같음), 같은 높이를 끊었다 다시 부르면 두 음
+  expectNotes(notesOf(cat(silence(0.2), tone(64, 0.4), silence(0.1), tone(64, 0.4), silence(0.2))),
+    [[0.2, 0.6, 64], [0.7, 1.1, 64]], 'same pitch after a rest');
+}
 
 // 5. 악보 칸 맞추기: 120 BPM(1 tick = 1/96초), 녹음 시작 10초 = 2마디 처음(192), 칸 = 8분음표(24 tick = 0.25초)
 {

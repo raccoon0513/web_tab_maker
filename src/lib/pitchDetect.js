@@ -132,20 +132,46 @@ export const createPitchStream = ({ inputRate, onFrame, rate = DETECT_RATE, fram
 // 프레임을 차례로 받아 끝난 음 [{ start, end, pitch }] (초, MIDI 번호)를 돌려줌. 규칙은 MIC_PLAN.md 3장
 export const createNoteTracker = ({
   hopSec = HOP_SIZE / DETECT_RATE,
-  minRms = MIN_RMS,
+  minRms = MIN_RMS,     // 음이 시작하려면 이만큼 커야 함
+  keepRms = MIN_RMS * 0.4, // 울리는 음은 이만큼(약 -48dBFS)까지 작아져도 이어 봄 (작게 잡히는 마이크에서 소리가 출렁여도 안 끊기게)
   onsetFrames = 3,      // 같은 높이가 이만큼 이어지면 음 시작
   changeFrames = 4,     // 다른 높이가 이만큼 이어지면 새 음 (이어 부르기). 3이면 바이브레이션 골짜기에서 음이 쪼개짐
-  gapFrames = 2,        // 이만큼까지는 소리를 놓쳐도 같은 음
+  gapFrames = 1,        // 정말 조용한(keepRms 아래) 프레임이 이만큼을 넘으면 음 끝 (쉼). 창이 64ms라 조용함이 약 0.1초면 2프레임
+                        //   (그보다 짧은 조용함은 자음으로 보고 이어 봄)
+  holdFrames = 6,       // 소리는 있는데 높이를 놓친 것(자음, 숨소리)은 이만큼(약 0.1초)까지 같은 음. 그 안에 다른 높이가 오면 빈틈 없이 이어 부른 것
+  smoothFrames = 4,     // 높이는 최근 이만큼 프레임의 평균으로 비교 (넓은 바이브레이션을 누그러뜨림)
   tolerance = 0.8,      // 같은 음으로 보는 높이 차이 (반음). 음 처음에는 가운데 값이 바이브레이션 한쪽으로 치우쳐서 0.6이면 쪼개짐
   minNoteSec = 0.06,    // 이보다 짧은 음은 버림
   rise = 2.5,           // 소리가 RISE_BACK 프레임 전보다 이만큼 커지면 다시 친 것 (같은 높이 새 음)
   riseBack = 3,
 } = {}) => {
-  let note = null;   // { start, pitches, lastTime, missed, other, rms }
+  // 프레임 f = { time, raw(그 프레임의 높이), midi(최근 평균, 비교용), rms }
+  let note = null;   // { start, pitches(raw), tail(최근 같은 음 프레임), lastTime, missed, quiet, other, levels }
   let run = [];      // 음이 없을 때 시작 후보 프레임
+  let recent = [];   // 최근 소리 있는 프레임의 높이 (smoothFrames개, 소리가 끊기면 비움)
   const pitchOf = (n) => Math.round(median(n.pitches));
+  // 바이브레이션을 섞은 높이: 음의 가운데(중앙값)와 비교할 값
+  const smooth = (midi) => {
+    recent.push(midi);
+    if (recent.length > smoothFrames) recent.shift();
+    return recent.reduce((a, b) => a + b, 0) / recent.length;
+  };
   const begin = (frames) => {
-    note = { start: frames[0].time, pitches: frames.map((f) => f.midi), lastTime: frames.at(-1).time, missed: 0, other: [], rms: frames.map((f) => f.rms) };
+    note = { start: frames[0].time, pitches: frames.map((f) => f.raw), tail: [], lastTime: frames.at(-1).time, missed: 0, quiet: 0, other: [], levels: frames.map((f) => f.rms) };
+  };
+  // 다른 높이로 넘어감: 평균은 늦게 따라오므로, 바로 앞 프레임 중 높이가 이미 새 음 쪽인 것부터 새 음 (빠른 반음 진행도 제때)
+  const changeTo = (next, out) => {
+    const target = median(next.map((x) => x.raw));
+    const center = median(note.pitches);
+    const moved = [];
+    for (let i = note.tail.length - 1; i >= 0; i -= 1) {
+      const x = note.tail[i];
+      if (Math.abs(x.raw - target) >= Math.abs(x.raw - center)) break;
+      moved.unshift(x);
+    }
+    const frames = [...moved, ...next];
+    finish(frames[0].time, out);
+    begin(frames);
   };
   const finish = (end, out) => {
     if (note && end - note.start >= minNoteSec) out.push({ start: note.start, end, pitch: pitchOf(note) });
@@ -153,8 +179,10 @@ export const createNoteTracker = ({
   };
   const push = (frame) => {
     const out = [];
-    const voiced = frame.freq != null && frame.rms >= minRms;
-    const f = voiced ? { time: frame.time, midi: midiOfFreq(frame.freq), rms: frame.rms } : null;
+    const voiced = frame.freq != null && frame.rms >= (note ? keepRms : minRms);
+    const raw = voiced ? midiOfFreq(frame.freq) : null;
+    const f = voiced ? { time: frame.time, raw, midi: smooth(raw), rms: frame.rms } : null;
+    if (!f) recent = [];
     if (!note) {
       if (!f) { run = []; return out; }
       if (run.length && Math.abs(f.midi - median(run.map((x) => x.midi))) > tolerance) run = [];
@@ -162,34 +190,39 @@ export const createNoteTracker = ({
       if (run.length >= onsetFrames) { begin(run); run = []; }
       return out;
     }
+    // 소리 크기는 소리를 놓친 프레임까지 모두 기억 (끊겼다가 갑자기 커지면 다시 부른 것)
+    note.levels.push(frame.rms);
     if (!f) {
       note.missed += 1;
-      if (note.missed > gapFrames) finish(note.lastTime + hopSec, out);
+      if (frame.rms < keepRms) note.quiet += 1;
+      note.other = [];
+      if (note.quiet > gapFrames || note.missed > holdFrames) finish(note.lastTime + hopSec, out);
       return out;
     }
     note.missed = 0;
+    note.quiet = 0;
     if (Math.abs(f.midi - median(note.pitches)) <= tolerance) {
+      // 잠깐 벗어났다 돌아온 프레임(바이브레이션 끝)도 이 음의 높이 → 가운데 값이 한쪽으로 치우치지 않음
+      note.pitches.push(...note.other.map((x) => x.raw));
       note.other = [];
-      // 같은 높이에서 소리가 갑자기 커짐 → 다시 친 음
-      const back = note.rms.length >= riseBack ? note.rms[note.rms.length - riseBack] : null;
+      // 같은 높이에서 소리가 갑자기 커짐 → 다시 친 음 (기타를 다시 튕김, 끊었다가 다시 부름)
+      //   음 처음(창이 소리로 다 차기 전)은 소리가 커지는 중이라 보지 않음
+      const back = note.levels.length > riseBack + onsetFrames ? note.levels[note.levels.length - 1 - riseBack] : null;
       if (back !== null && f.rms > back * rise && f.time - note.start >= minNoteSec) {
         finish(f.time, out);
         begin([f]);
         return out;
       }
-      note.pitches.push(f.midi);
-      note.rms.push(f.rms);
+      note.pitches.push(f.raw);
+      note.tail.push(f);
+      if (note.tail.length > smoothFrames) note.tail.shift();
       note.lastTime = f.time;
       return out;
     }
     // 다른 높이: 이어지면 새 음, 잠깐이면(바이브레이션 끝 등) 무시
     if (note.other.length && Math.abs(f.midi - median(note.other.map((x) => x.midi))) > tolerance) note.other = [];
     note.other.push(f);
-    if (note.other.length >= changeFrames) {
-      const next = note.other;
-      finish(next[0].time, out);
-      begin(next);
-    }
+    if (note.other.length >= changeFrames) changeTo(note.other, out);
     return out;
   };
   // 녹음을 멈출 때: 울리던 음을 마저 끝냄

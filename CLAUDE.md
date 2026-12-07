@@ -60,7 +60,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/midiExport.js` | 악보 → MIDI 파일 (기타는 줄마다 채널). `scoreToNoteEvents`, `MUTE_CHANNEL`은 scoreNotes.js에서 가져와 다시 내보냄 |
 | `src/lib/audio.js` | 소리 (Web Audio API 직접 사용): 삼각파, 기타음(Karplus-Strong), EQ, 메트로놈, 원곡 소리 재생(`playOriginal`) |
 | `src/lib/audioSync.js` | 원곡 같이 재생 계산: 맞춤 정보(.json) 읽기 `parseSyncJson`, 악보 tick ↔ 원곡 초 `makeTimeMap` |
-| `src/lib/pitchDetect.js` | 마이크 단음 입력 계산 (`MIC_PLAN.md`): 표본 줄이기(`createResampler`), 음 높이 찾기(`yin`), 프레임 흐름(`createPitchStream`), 음 나누기(`createNoteTracker`, `detectNotes`), 악보 칸 맞추기(`snapNote`), 녹음 중 하나씩 넣기(`createNotePlacer`: 같은 칸이면 더 길게 낸 음) |
+| `src/lib/pitchDetect.js` | 마이크 단음 입력 계산 (`MIC_PLAN.md`): 표본 줄이기(`createResampler`), 음 높이 찾기(`yin`), 프레임 흐름(`createPitchStream`), 음 나누기(`createNoteTracker`, `detectNotes`: 이어 부르기가 안 끊기게 작은 소리·바이브레이션·자음을 이어 봄), 악보 칸 맞추기(`snapNote`), 녹음 중 하나씩 넣기(`createNotePlacer`: 같은 칸이면 더 길게 낸 음) |
 | `src/lib/micInput.js` | 마이크 열기와 표본 받기 `startMicInput` (AudioWorklet, 오디오 시계로 시각 맞춤) → pitchDetect.js. 소리 크기 막대 길이 `levelOfRms` |
 | `src/components/MicMeter.jsx` | 상태 줄 마이크 표시 (소리 크기 막대 + 지금 들리는 음 이름) |
 | `src/components/RecordLatencyDialog.jsx` | 녹음 지연 맞추기 창 (슬라이더 + 숫자 칸, 값 범위는 audio.js `clampRecordLatency`) |
@@ -189,6 +189,8 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
   녹음 한 번(건반·마이크)에 넣은 음은 되돌리기 한 번 (2026-12-07 마이크 2단계부터, `recordTakeOf`로 그 녹음의 첫 변화만 쌓음).
 - **마이크 단음 입력** (2026-12-07, `MIC_PLAN.md` 1·2단계): 입력 모드 상태 줄 "마이크" 버튼(`.mic-toggle`, 기억 안 함, 기본 꺼짐) + 옆에 소리 크기·지금 음 이름(`MicMeter`).
   켜져 있으면 녹음 버튼이 마이크 음도 받음: 한 번에 한 음, 음이 끝나는 순간 시작·끝을 상태 줄 "길이" 칸에 맞춰 넣음(길게 부르면 길게, 적어도 한 칸).
+  이어 부르기(연음)가 끊기지 않게 (2026-12-08 고침, `MIC_PLAN.md` 3장): 울리는 음은 소리가 시작 문턱보다 작아져도(-48dBFS까지), 넓은 바이브레이션(높이는 64ms 평균으로 비교),
+  음 사이 자음·숨소리(0.1초까지)에도 이어짐. 정말 조용한 0.1초부터 쉼.
   카운트인 중 음은 버림, 같은 칸에 두 음이면 더 길게 낸 음, 악기 범위 밖은 버림(알림에 수), 합치기는 붙여넣기 규칙(기타는 빈 줄 중 가장 낮은 프렛).
   녹음을 멈추면 "마이크로 음 N개를 넣었습니다". 녹음이 아닐 때는 음 이름만 보이고 넣지 않음 (사용자 결정: 실시간 녹음만 지원).
   원곡 같이 재생이 켜져 있으면 녹음도 원곡 박을 따라감 (아래 "원곡 같이 재생").
@@ -408,6 +410,7 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
    기획 `MIC_PLAN.md` (정한 것: 단음만, 서버·새 패키지 없이 브라우저 안에서 YIN, 길이는 실제 길이를 칸에 맞춤, 녹음 한 번 = 되돌리기 한 번, 안내 문구 없음).
    1단계(계산 `src/lib/pitchDetect.js`, 만든 소리로 테스트), 2단계(상태 줄 마이크 버튼, 음 표시, 녹음 연결, 되돌리기 묶기, 가짜 마이크 화면 테스트 `mic.ui.test.cjs`),
    3단계(원곡을 들으며 녹음, `recsync.ui.test.cjs`) 끝. 사용자 결정(2026-12-07): 실시간 녹음만 지원 (녹음 아닐 때 한 음씩 넣기는 안 함).
-   4단계(녹음 지연 맞춤, 버튼 → 창, `latency.ui.test.cjs`) 끝. 실제 마이크·사람 목소리로는 아직 안 해 봄 (사용자가 이어폰으로 확인할 것).
+   4단계(녹음 지연 맞춤, 버튼 → 창, `latency.ui.test.cjs`) 끝.
+   2026-12-08 사용자가 실제 마이크로 노래해 보고 "연음을 끊어버린다" → 음 나누기 고침(방법 A, 기획 3장). 고친 뒤 실제 목소리로 다시 확인은 사용자가.
 6. ~~컴퓨터 키보드 피아노 입력 켜고 끄기 (`Alt+K`)~~ (끝남, 2026-12-05. 위 "입력"의 "컴퓨터 키보드 입력 켜고 끄기", 테스트 `keyboard.test.cjs`).
    `Alt+←→`는 브라우저 뒤로/앞으로라 쓰지 않음.
