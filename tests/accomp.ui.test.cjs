@@ -136,6 +136,26 @@ const assert = require('assert');
   await open({ version: 4, bpm: 100, instrument: 'guitar', measures: song.map(x => ({ ...x, beats: [] })) });
   assert.equal(await page.locator(row).count(), 0, 'guitar: no row');
 
+  // --- 마디를 넘는 멜로디(붙임줄)의 뒤 조각에 반주가 더해져도 화면이 멈추지 않음 ---
+  // 실제 보컬 곡에서 화면 전체가 하얗게 멈췄던 모양: 아래 오선 멜로디 A3가 1 → 2마디로 이어지고 2마디 첫 박에 반주가 들어감
+  const tiedSong = [
+    { id: 1, timeSig: ts, chords: [{ time: 0, root: 'A', quality: 'm' }],
+      beats: [{ time: 0, duration: 96, notes: [{ pitch: 64 }] }, { time: 96, duration: 96, notes: [{ pitch: 57 }], tieId: 'm1' }] },
+    { id: 2, timeSig: ts, chords: [{ time: 0, root: 'F', quality: 'maj' }],
+      beats: [{ time: 0, duration: 96, notes: [{ pitch: 57 }], tieId: 'm1' }, { time: 96, duration: 96, notes: [{ pitch: 72 }] }] },
+  ];
+  errs.length = 0;
+  await open({ version: 4, bpm: 100, instrument: 'piano', measures: tiedSong }, { tabEditorAccompPattern: 'block' });
+  await make();
+  const tiedBeat = (await saved()).measures[1].beats[0];
+  assert.equal(tiedBeat.tieId, 'm1', 'melody tie kept');
+  assert.ok(tiedBeat.notes.some(n => n.acc) && tiedBeat.notes.some(n => n.pitch === 57 && !n.acc), 'accompaniment joined the tied beat');
+  assert.deepEqual(errs, [], 'no drawing error');
+  assert.equal(await page.locator('.score-measure').count(), 2, 'score still drawn');
+  await page.reload(); await page.waitForTimeout(300);
+  assert.deepEqual(errs, [], 'no drawing error after reload');
+  assert.equal(await page.locator('.score-measure').count(), 2);
+
   // --- 스크린샷: 자동 반주를 넣은 큰보표 + 코드 창 ---
   for (const theme of ['light', 'dark']) {
     await open({ version: 4, bpm: 100, instrument: 'piano', measures: song }, { tabEditorTheme: theme });

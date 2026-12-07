@@ -310,6 +310,10 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
     ScoreView가 숫자 위에 바탕 네모 + 숫자를 다시 씀. 위치는 `tabTextX`(= TabNote `getAbsoluteX()`, 숫자 글자의 가운데).
     `tabX`(= 그보다 4px 오른쪽)는 커서·클릭 계산용이라 그대로 둠. 옮긴 음 표시는 커서·구간보다 먼저 그려 반투명 색이 위에 덮임.
   - 오선보 음표 머리 색(빨간 음, 옮긴 음)은 `setKeyStyle`로 draw 때 칠함 (색은 테마 CSS 변수에서 읽음).
+  - **붙임줄은 앞뒤 조각에 다 있는 음끼리만** (2026-12-07): 붙임줄 뒤 조각에 반주 만들기나 화음 쌓기(Ctrl+클릭, 붙여넣기)로 음이 더해지면
+    조각마다 음 수가 달라진다. VexFlow `StaveTie`는 양쪽 개수가 다르면 "Tied notes must have same number of indexes"로 멈추고,
+    저장된 악보 때문에 새로고침해도 화면이 하얗게 남았다 (실제 보컬 곡 반주에서 겪음). 그래서 `tieInfoOf`가 조각마다 앞뒤 조각의 음(`prevIds`, `nextIds`)을
+    주고, 그리기는 같은 음(`noteId`)끼리만 짝지어 잇는다. 더한 음은 새로 친 음 (소리도 `scoreNotes.js`가 같은 음만 이어 냄).
 - **소리**: AudioContext 하나를 계속 씀. 재생은 1.5초 앞까지 미리 예약(100ms마다), 진행 바는 `currentTime - outputLatency`.
   기타는 줄마다 한 소리(같은 줄 새 음이 앞 음을 끊음), 피아노는 건반마다. 기타 화음은 12ms 간격으로 긁음.
 - **React**: 키보드 처리(`handleKeyDown`, `handleKeyUp`)는 `useCallback`이라, 새 상태(예: `isPiano`, `octave`)를 쓰면

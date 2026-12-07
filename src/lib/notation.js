@@ -17,7 +17,7 @@
 import {
   Stave, TabStave, StaveNote, TabNote, GhostNote, Voice, Formatter, Accidental, Beam, StaveTie, Dot, StaveConnector,
 } from 'vexflow/bravura';
-import { TPQ, measureLength, getTimeSig, sameTimeSig } from './scoreModel.js';
+import { TPQ, measureLength, getTimeSig, sameTimeSig, buildMeasureStarts } from './scoreModel.js';
 import { STANDARD_TUNING, fretOf, noteId } from './guitar.js';
 import { hasChords, chordsOf, chordName } from './chords.js';
 
@@ -217,8 +217,15 @@ const buildMeasure = (measure, mIndex, view, tieInfo, notation) => {
       st.firstAt.set(ev.time, first);
       const tie = tieOf(ev);
       if (tie && !rest) {
-        if (tie.hasNext) st.tieStarts.push({ tieId: ev.beat.tieId, note: prev, indexes: idx });
-        if (tie.hasPrev) st.tieEnds.push({ tieId: ev.beat.tieId, note: first, indexes: idx });
+        // 붙임줄은 앞/뒤 조각에도 있는 음만 (붙임줄 조각에 나중에 더한 음은 새로 친 음. 소리도 그렇게 냄)
+        const linked = (ids) => {
+          const ks = ids ? idx.filter((k) => ids.includes(noteId(mine[k]))) : idx;
+          return { indexes: ks, ids: ks.map((k) => noteId(mine[k])) };
+        };
+        const next = tie.hasNext ? linked(tie.nextIds) : null;
+        const back = tie.hasPrev ? linked(tie.prevIds) : null;
+        if (next && next.indexes.length) st.tieStarts.push({ tieId: ev.beat.tieId, note: prev, ...next });
+        if (back && back.indexes.length) st.tieEnds.push({ tieId: ev.beat.tieId, note: first, ...back });
       }
     });
   });
@@ -321,8 +328,34 @@ const timeSigWidth = (view, ts) => {
   return s.getNoteStartX() - before;
 };
 
+// --- 붙임줄 조각 정보 ---
+// { 'mIndex-time': { hasPrev, hasNext, prevIds, nextIds } }
+//   hasPrev/hasNext: 같은 붙임줄(tieId)의 앞/뒤 조각이 있는지 (위치 기준: 마디 시작에서 출발하는 긴 음도 처리)
+//   prevIds/nextIds: 바로 앞/뒤 조각에 있는 음(noteId). 붙임줄은 양쪽 조각에 다 있는 음끼리만 그림
+//   (붙임줄 뒤 조각에 반주나 화음 쌓기로 음이 더해지면 조각마다 음 수가 달라짐)
+export const tieInfoOf = (score) => {
+  const starts = buildMeasureStarts(score);
+  const groups = {};
+  score.forEach((m, mIndex) => m.beats.forEach((b) => {
+    if (b.tieId) (groups[b.tieId] ||= []).push({ key: `${mIndex}-${b.time}`, abs: starts[mIndex] + b.time, beat: b });
+  }));
+  const info = {};
+  Object.values(groups).forEach((pieces) => {
+    pieces.sort((a, b) => a.abs - b.abs);
+    const min = pieces[0].abs;
+    const max = pieces.at(-1).abs;
+    const ids = (p) => (p ? p.beat.notes.map(noteId) : []);
+    pieces.forEach((p, i) => {
+      const before = pieces.slice(0, i).findLast((q) => q.abs < p.abs);
+      const after = pieces.slice(i + 1).find((q) => q.abs > p.abs);
+      info[p.key] = { hasPrev: p.abs > min, hasNext: p.abs < max, prevIds: ids(before), nextIds: ids(after) };
+    });
+  });
+  return info;
+};
+
 // --- 전체 악보 ---
-// tieInfo: { 'mIndex-time': { hasPrev, hasNext } } (붙임줄 조각의 앞뒤)
+// tieInfo: tieInfoOf(score) (붙임줄 조각의 앞뒤). prevIds/nextIds가 없으면 조각의 음을 모두 이음
 // 반환: { lines: [{ width, height, measures: [...], draw(ctx, colors) }] }
 //
 // 빠르게 다시 그리기: 편집 한 번은 보통 한 줄만 바꾼다. 그래서
@@ -337,7 +370,8 @@ let lineCache = new Map();      // 줄 키 → 줄 (직전 engrave 결과만 보
 const measureKey = (measure, mIndex, view, tieInfo, showSig, notation) => {
   const ties = measure.beats.filter((b) => b.tieId).map((b) => {
     const t = tieInfo[`${mIndex}-${b.time}`];
-    return t ? `${b.time}:${t.hasPrev ? 1 : 0}${t.hasNext ? 1 : 0}` : '';
+    // 앞뒤 조각의 음은 다른 마디에 있으므로 키에 같이 넣음 (앞 마디 음을 바꾸면 이 마디 붙임줄도 바뀜)
+    return t ? `${b.time}:${t.hasPrev ? 1 : 0}${t.hasNext ? 1 : 0}:${t.prevIds || ''}:${t.nextIds || ''}` : '';
   }).join(',');
   const mode = `${notation.grand ? `g${notation.split}` : 't'}${notation.markUnplaced ? 'u' : ''}`;
   // 코드 기호는 VexFlow 그림에 없고 마디 폭에만 영향 (글자 폭)
@@ -465,14 +499,21 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
           const id = `${k}:${te.tieId}`;
           const open = openTies[id];
           if (open) {
-            lineTies.push({ firstNote: open.note, lastNote: te.note, firstIndexes: open.indexes, lastIndexes: te.indexes });
+            // 같은 음끼리 짝지음 (VexFlow는 양쪽 개수가 같아야 함)
+            const pairs = te.ids.map((nid, k) => [open.ids.indexOf(nid), te.indexes[k]]).filter(([a]) => a >= 0);
+            if (pairs.length) {
+              lineTies.push({
+                firstNote: open.note, lastNote: te.note,
+                firstIndexes: pairs.map(([a]) => open.indexes[a]), lastIndexes: pairs.map(([, b]) => b),
+              });
+            }
           } else {
             lineTies.push({ firstNote: null, lastNote: te.note, firstIndexes: te.indexes, lastIndexes: te.indexes });
           }
           delete openTies[id];
         });
         st.tieStarts.forEach((tsInfo) => {
-          openTies[`${k}:${tsInfo.tieId}`] = { note: tsInfo.note, indexes: tsInfo.indexes };
+          openTies[`${k}:${tsInfo.tieId}`] = { note: tsInfo.note, indexes: tsInfo.indexes, ids: tsInfo.ids };
         });
       });
 

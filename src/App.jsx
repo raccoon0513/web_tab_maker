@@ -4,7 +4,7 @@ import {
   IconSetLength, IconExtend, IconOpen, IconSave, IconNew, IconSun, IconMoon, IconHelp, IconMidi,
 } from './components/Icons';
 import { parseMidi, summarizeTrack, countMeasures, pitchName } from './lib/midiImport';
-import { VIEW_STAFF, VIEW_BOTH, VIEW_TAB, DEFAULT_NOTATION, LINE_WIDTH, pitchLabel, timeToX } from './lib/notation';
+import { VIEW_STAFF, VIEW_BOTH, VIEW_TAB, DEFAULT_NOTATION, LINE_WIDTH, pitchLabel, timeToX, tieInfoOf } from './lib/notation';
 import ScoreView, { findMeasure, measureSpanY } from './components/ScoreView';
 import PianoRoll from './components/PianoRoll';
 import KeyboardPanel from './components/KeyboardPanel';
@@ -1855,26 +1855,8 @@ export default function TabEditor() {
     if (pb) { clearInterval(pb.schedTimer); cancelAnimationFrame(pb.rafId); stopBus(pb.bus); }
   }, []);
 
-  // 붙임줄 조각마다 앞/뒤 조각이 있는지 (위치 기준으로 판단: 마디 시작에서 출발하는 긴 음도 처리)
-  const tieInfo = useMemo(() => {
-    const starts = buildMeasureStarts(score);
-    const range = {};
-    score.forEach((m, mIndex) => m.beats.forEach(b => {
-      if (!b.tieId) return;
-      const abs = starts[mIndex] + b.time;
-      const r = range[b.tieId] || (range[b.tieId] = { min: abs, max: abs });
-      r.min = Math.min(r.min, abs);
-      r.max = Math.max(r.max, abs);
-    }));
-    const info = {};
-    score.forEach((m, mIndex) => m.beats.forEach(b => {
-      if (!b.tieId) return;
-      const abs = starts[mIndex] + b.time;
-      const r = range[b.tieId];
-      info[`${mIndex}-${b.time}`] = { hasPrev: abs > r.min, hasNext: abs < r.max };
-    }));
-    return info;
-  }, [score]);
+  // 붙임줄 조각마다 앞/뒤 조각이 있는지, 앞뒤 조각에 어떤 음이 있는지 (notation.js tieInfoOf)
+  const tieInfo = useMemo(() => tieInfoOf(score), [score]);
 
   // 통상 입력과 실시간 녹음을 모두 처리하는 범용 insertChord
   //    마디 경계를 넘는 길이는 마디마다 잘라서 붙임줄(tieId)로 연결

@@ -1,7 +1,8 @@
 // 실행: npm test (tests/README.md 참고)
-// 오선보 칸 나누기: 마디 리듬(measureEvents)과 큰보표 오선마다의 리듬(staffEvents, ACCOMP_PLAN.md 6장)
+// 오선보 칸 나누기: 마디 리듬(measureEvents)과 큰보표 오선마다의 리듬(staffEvents, ACCOMP_PLAN.md 6장),
+// 붙임줄 조각의 음 수가 다를 때 그리기(tieInfoOf, engrave)
 import assert from 'node:assert/strict';
-import { measureEvents, staffEvents } from '../src/lib/notation.js';
+import { measureEvents, staffEvents, tieInfoOf, engrave, VIEW_STAFF } from '../src/lib/notation.js';
 
 const upper = (n) => n.pitch >= 60;
 const lower = (n) => n.pitch < 60;
@@ -51,5 +52,50 @@ assert.deepEqual(brief(staffEvents(gap, upper)), [['note', 0, 48], ['note', 48, 
 // 3/4: 마디 길이를 박자에서 읽음
 const waltz = { id: 1, timeSig: { num: 3, den: 4 }, beats: [{ time: 0, duration: 48, notes: [{ pitch: 43, sustain: 400 }] }] };
 assert.deepEqual(brief(staffEvents(waltz, lower)), [['note', 0, 144]]);
+
+// --- 붙임줄 조각의 음 수가 다를 때 (반주 만들기, 화음 쌓기로 뒤 조각에 음이 더해짐) ---
+// 예전에는 VexFlow가 "Tied notes must have same number of indexes"로 멈춰 화면 전체가 하얗게 됐음.
+// 붙임줄은 앞뒤 조각에 다 있는 음끼리만 그린다 (소리도 같은 음만 이어 냄, scoreNotes.js)
+const tieScore = [
+  m44([{ time: 0, duration: 96, notes: [{ pitch: 76 }] },
+    { time: 96, duration: 96, notes: [{ pitch: 72 }, { pitch: 57 }], tieId: 't' }]),
+  // 위 오선: G4를 더함(화음 쌓기), 아래 오선: 반주 F2·C3를 더함
+  m44([{ time: 0, duration: 96, notes: [{ pitch: 72 }, { pitch: 67 }, { pitch: 57 }, { pitch: 41, acc: true }, { pitch: 48, acc: true }], tieId: 't' },
+    { time: 96, duration: 96, notes: [{ pitch: 74 }] }]),
+  // 앞 조각 아래 오선이 쉼표인 붙임줄 (실제 곡에서 나온 모양): 뒤 조각 반주 음은 이어 그리지 않음
+  m44([{ time: 96, duration: 96, notes: [{ pitch: 79 }], tieId: 'u' }]),
+  m44([{ time: 0, duration: 96, notes: [{ pitch: 79 }, { pitch: 45, acc: true }], tieId: 'u' }]),
+];
+const info = tieInfoOf(tieScore);
+assert.deepEqual(info['0-96'], { hasPrev: false, hasNext: true, prevIds: [], nextIds: ['p72', 'p67', 'p57', 'p41', 'p48'] });
+assert.deepEqual(info['1-0'], { hasPrev: true, hasNext: false, prevIds: ['p72', 'p57'], nextIds: [] });
+assert.deepEqual(info['3-0'].prevIds, ['p79']);
+
+// 그리기 (VexFlow는 글자 폭을 재려고 canvas를 찾으므로 node에서는 경고만 냄. 그리는 곳은 아무것도 안 하는 가짜)
+const fakeCtx = new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 10 }) : () => fakeCtx) });
+const COLORS = { ink: '#000', staff: '#000', page: '#fff', danger: '#f00', moved: '#90f' };
+const quietly = (fn) => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try { return fn(); } finally { console.warn = warn; }
+};
+const grand = { grand: true, split: 60, markUnplaced: false };
+const drawAll = (score, tie, theme, width) => quietly(() => {
+  const e = engrave(score, VIEW_STAFF, tie, theme, grand, width);
+  e.lines.forEach((l) => l.draw(fakeCtx, COLORS));
+  return e;
+});
+const eng = drawAll(tieScore, info, 'tie-test');
+// 붙임줄로 잇는 음: 1→2마디 위 오선 C5만, 아래 오선 A3만 / 3→4마디 위 오선 G5만, 아래 오선 없음
+const tieIds = (mi, k, kind) => eng.lines.flatMap((l) => l.measures).find((x) => x.mIndex === mi).built.staffs[k][kind].map((t) => t.ids);
+assert.deepEqual(tieIds(0, 0, 'tieStarts'), [['p72']]);
+assert.deepEqual(tieIds(0, 1, 'tieStarts'), [['p57']]);
+assert.deepEqual(tieIds(1, 0, 'tieEnds'), [['p72']]);
+assert.deepEqual(tieIds(1, 1, 'tieEnds'), [['p57']]);
+assert.deepEqual(tieIds(3, 1, 'tieEnds'), [], 'no tie into the added accompaniment note');
+// 줄이 넘어가는 붙임줄(반쪽씩)도 멈추지 않음: 한 줄에 한 마디만 들어가게 좁게
+drawAll(tieScore, info, 'tie-test-narrow', 200);
+// 앞뒤 음 정보가 없는 예전 형식(hasPrev/hasNext만)도 같은 음끼리만 이음
+drawAll(tieScore, { '0-96': { hasPrev: false, hasNext: true }, '1-0': { hasPrev: true, hasNext: false } }, 'tie-test-old');
 
 console.log('notation tests passed');
