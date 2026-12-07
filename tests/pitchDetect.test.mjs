@@ -205,4 +205,23 @@ assert.deepEqual(notesOf(noise(1, 0.2)), [], 'loud noise');
   assert.deepEqual(createNotePlacer(opts).add({ start: 9.5, end: 9.8, pitch: 60 }), []);
 }
 
+// 5-3. 원곡 박을 따라가는 녹음 시계 (tickAt): 11초까지 120 BPM(1초 = 96 tick), 그 뒤 60 BPM(1초 = 48 tick)
+{
+  const tickAt = (sec) => (sec < 11 ? 192 + (sec - 10) * 96 : 288 + (sec - 11) * 48);
+  const opts = { tickAt, originAbs: 192, step: 24 };
+  // 고정 BPM과 같은 구간: 앞 5장과 같은 결과
+  assert.deepEqual(snapNote({ start: 10.26, end: 10.74, pitch: 60 }, opts), { abs: 216, ticks: 48, pitch: 60 });
+  // 느려진 구간: 11.5~12초 = 312~336 tick → 312, 한 칸
+  assert.deepEqual(snapNote({ start: 11.5, end: 12.0, pitch: 62 }, opts), { abs: 312, ticks: 24, pitch: 62 });
+  // 지연 0.05초
+  assert.deepEqual(snapNote({ start: 11.55, end: 12.05, pitch: 62 }, { ...opts, latencySec: 0.05 }), { abs: 312, ticks: 24, pitch: 62 });
+  assert.equal(snapNote({ start: 9.8, end: 10.2, pitch: 60 }, opts), null);
+  // 하나씩 넣기도 같은 시계: 312칸의 경계 = 324 tick = 11.75초, 기다림 = 경계 + 0.1초
+  const p = createNotePlacer(opts);
+  assert.deepEqual(p.add({ start: 11.5, end: 11.6, pitch: 62 }), []);
+  assert.deepEqual(p.tick(11.8, null), []);
+  assert.deepEqual(p.tick(11.86, null), [{ abs: 312, ticks: 24, pitch: 62 }]);
+  assert.deepEqual(p.add({ start: 12.0, end: 13.0, pitch: 64 }), [{ abs: 336, ticks: 48, pitch: 64 }]);
+}
+
 console.log('pitchDetect: all tests passed');

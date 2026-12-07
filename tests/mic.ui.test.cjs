@@ -6,45 +6,12 @@
 const { BASE_URL, output } = require('./support/env.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
-const fs = require('fs');
-
-// 2초 되풀이: A3, C4, E4 (각 0.45초 + 쉼 0.05초), 그다음 0.5초 쉼. 48000Hz 16비트 한 채널
-const RATE = 48000;
-const MELODY = [57, 60, 64];
-const writeWav = (file) => {
-  const n = RATE * 2;
-  const pcm = new Int16Array(n);
-  MELODY.forEach((midi, k) => {
-    const f = 440 * 2 ** ((midi - 69) / 12);
-    const from = Math.round(k * 0.5 * RATE);
-    const len = Math.round(0.45 * RATE);
-    for (let i = 0; i < len; i += 1) {
-      const t = i / RATE;
-      const env = Math.min(1, t / 0.005, (len - i) / RATE / 0.005); // 앞뒤 5ms 부드럽게 (딸깍 소리 없이)
-      const s = Math.sin(2 * Math.PI * f * t) + 0.5 * Math.sin(4 * Math.PI * f * t) + 0.3 * Math.sin(6 * Math.PI * f * t);
-      pcm[from + i] = Math.round(0.3 * env * (s / 1.8) * 32767);
-    }
-  });
-  const data = Buffer.from(pcm.buffer);
-  const head = Buffer.alloc(44);
-  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8);
-  head.write('fmt ', 12); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
-  head.writeUInt32LE(RATE, 24); head.writeUInt32LE(RATE * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34);
-  head.write('data', 36); head.writeUInt32LE(data.length, 40);
-  fs.writeFileSync(file, Buffer.concat([head, data]));
-};
+const { MELODY, writeMelodyWav, fakeMicArgs, scoreNotes } = require('./support/fakeMic.cjs');
 
 (async () => {
   const wav = output('mic-melody.wav');
-  writeWav(wav);
-  const b = await chromium.launch({
-    args: [
-      '--autoplay-policy=no-user-gesture-required',
-      '--use-fake-ui-for-media-stream',
-      '--use-fake-device-for-media-stream',
-      `--use-file-for-fake-audio-capture=${wav}`,
-    ],
-  });
+  writeMelodyWav(wav);
+  const b = await chromium.launch({ args: fakeMicArgs(wav) });
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', permissions: ['microphone'] });
   const page = await ctx.newPage();
   const errs = [];
@@ -88,12 +55,7 @@ const writeWav = (file) => {
   assert.ok(m, 'summary status after recording');
 
   const notes = notesOf(await saved());
-  // 마디를 넘은 음(붙임줄 묶음)은 한 음으로, 길이는 조각을 합침
-  const heads = [];
-  notes.forEach(n => {
-    const h = n.tieId && heads.find(x => x.tieId === n.tieId && x.pitch === n.pitch);
-    if (h) h.len += n.ticks; else heads.push({ ...n, len: n.ticks });
-  });
+  const heads = scoreNotes(await saved()); // 마디를 넘은 음(붙임줄 묶음)은 한 음으로
   console.log('recorded', heads.map(n => `${n.pitch}@${n.abs}/${n.len} s${n.string}`).join(' '));
   assert.equal(heads.length, Number(m[1]), 'status count = notes in score');
   assert.ok(heads.length >= 5 && heads.length <= 8, `notes: ${heads.length}`);

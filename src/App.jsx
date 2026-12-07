@@ -251,10 +251,7 @@ const micLatencyOf = (mic) => getOutputLatency() + (mic ? mic.inputLatency : 0);
 // 녹음 중 마이크 음을 악보 칸에 맞추는 것 (pitchDetect.js createNotePlacer). 처음 마이크 음이 올 때 만듦
 const placerOf = (take, mic) => {
   if (!take.placer) {
-    take.placer = createNotePlacer({
-      originSec: take.originSec, originAbs: take.originAbs, secondsPerTick: take.secondsPerTick, step: take.step,
-      latencySec: micLatencyOf(mic),
-    });
+    take.placer = createNotePlacer({ tickAt: take.tickAt, originAbs: take.originAbs, step: take.step, latencySec: micLatencyOf(mic) });
   }
   return take.placer;
 };
@@ -711,8 +708,6 @@ export default function TabEditor() {
     if (!isTutorialView) return null;
     return buildScoreTimeline(score, bpm, followOriginal ? makeTimeMap(sourceSync).timeAtTick : null);
   }, [isTutorialView, score, bpm, followOriginal, sourceSync]);
-  const recordingStartTimeRef = useRef(null); // 실제 녹음 시작 시간(카운트인 종료 시점)
-  const recordingStartAbsRef = useRef(null); // 녹음을 시작한 절대 위치 (틱)
   const lastRecordPressTimeRef = useRef(null); // 녹음 중 건반을 누른 정확한 퀀타이즈 시점
 
   const [activeUIKeys, setActiveUIKeys] = useState(new Set());
@@ -1577,7 +1572,7 @@ export default function TabEditor() {
     micListenersRef.current.add(fn);
     return () => micListenersRef.current.delete(fn);
   }, []);
-  const recordTakeRef = useRef(null);     // 녹음 중: { id, originSec, originAbs, secondsPerTick, step, isPiano, placer, added, skipped }
+  const recordTakeRef = useRef(null);     // 녹음 중: { id, tickAt(오디오 초 → 악보 tick), originAbs, step, isPiano, placer, added, skipped }
 
   // 마이크 음을 악보에 넣음 (악기 범위 밖은 버리고 셈). 녹음 중 연달아 오므로 앞 결과에 이어서(setScore 함수형)
   const insertTakeNotes = useCallback((take, list) => {
@@ -1713,8 +1708,9 @@ export default function TabEditor() {
   // 재생 및 녹음 로직
   //    - 시간 기준은 오디오 시계(ctx.currentTime) 하나. 화면은 출력 지연을 뺀 "들리는 시각"으로 그림
   //    - 소리는 SCHEDULE_LOOKAHEAD_SEC 앞까지만 조금씩 예약 (메트로놈/녹음은 정지할 때까지 계속)
-  //    - 원곡 같이 재생(followOriginal, 녹음 제외): 원곡이 시계. 악보 위치(tick)를 맞춤 정보로 원곡 시각으로 바꿔
-  //      소리·진행 바·메트로놈을 원곡의 실제 박에 맞춤 (악보 BPM은 쓰지 않음)
+  //    - 원곡 같이 재생(followOriginal, 녹음 포함): 원곡이 시계. 악보 위치(tick)를 맞춤 정보로 원곡 시각으로 바꿔
+  //      소리·진행 바·메트로놈·녹음 칸 맞추기를 원곡의 실제 박에 맞춤 (악보 BPM은 쓰지 않음)
+  //    - 녹음은 시작 마디 한 마디 앞(카운트인)부터 시계를 돌림: 그 한 마디의 박에 메트로놈, 원곡을 따라가면 원곡도 그 자리부터 틂
   const handlePlay = useCallback(async (playMode = 'ALL') => {
     const cursorToSave = prePlaybackCursorRef.current || cursor;
     handleStop();
@@ -1739,31 +1735,35 @@ export default function TabEditor() {
       startAbs = toAbs(playScore, cursorToSave.mIndex, 0);
     }
 
-    const follow = followOriginal && !isRecording ? makeTimeMap(sourceSync) : null;
+    const follow = followOriginal ? makeTimeMap(sourceSync) : null;
     const bus = createBus(follow ? originalMix.score / 100 : 1);
-    let ctxStartTime = ctx.currentTime + 0.1;
 
-    // 카운트인: 녹음 모드일 때 시작 마디의 박자표대로 한 마디 대기
+    // 시계: 악보 위치 leadAbs가 오디오 시각 t0. 녹음이면 leadAbs = 시작 마디 한 마디 앞 (곡 처음이면 음수)
+    const countInTs = timeSigAt(playScore, cursorToSave.mIndex);
+    const leadAbs = isRecording ? startAbs - countInTs.num * beatUnitTicks(countInTs) : startAbs;
+    const t0 = ctx.currentTime + 0.1;
+    // 악보 위치(tick) → 오디오 시계, 길이(tick) → 초, 오디오 시계 → 악보 위치. 원곡을 따라가면 원곡의 박 시각으로
+    const leadAudioSec = follow ? follow.timeAtTick(leadAbs) : 0;
+    const toSec = follow
+      ? (abs) => t0 + (follow.timeAtTick(abs) - leadAudioSec)
+      : (abs) => t0 + (abs - leadAbs) * secondsPerTick;
+    const tickAtSec = follow
+      ? (sec) => follow.tickAtTime(leadAudioSec + (sec - t0))
+      : (sec) => leadAbs + (sec - t0) / secondsPerTick;
+
+    // 카운트인: 녹음 모드일 때 시작 마디의 박자표대로 한 마디 (원곡을 따라가면 원곡의 박에)
     if (isRecording) {
-      const ts = timeSigAt(playScore, cursorToSave.mIndex);
-      const unitSec = beatUnitTicks(ts) * secondsPerTick;
-      for (let i = 0; i < ts.num; i++) {
-        playMetronomeClick(ctxStartTime + i * unitSec, i === 0, bus);
+      const unit = beatUnitTicks(countInTs);
+      for (let i = 0; i < countInTs.num; i++) {
+        playMetronomeClick(toSec(leadAbs + i * unit), i === 0, bus);
       }
-      ctxStartTime += ts.num * unitSec;
-      recordingStartTimeRef.current = ctxStartTime;
-      recordingStartAbsRef.current = startAbs;
+      // 이 녹음: 건반·마이크 음의 시각(오디오 시계)을 tickAt으로 악보 위치로 바꿔 칸에 맞춤
       recordTakeCount += 1;
       recordTakeRef.current = {
-        id: recordTakeCount, originSec: ctxStartTime, originAbs: startAbs, secondsPerTick, step: currentStep, isPiano,
+        id: recordTakeCount, tickAt: tickAtSec, originAbs: startAbs, step: currentStep, isPiano,
         placer: null, added: 0, skipped: 0,
       };
     }
-    // 악보 위치(tick) → 오디오 시계, 길이(tick) → 초. 원곡을 따라가면 원곡의 박 시각으로
-    const startAudioSec = follow ? follow.timeAtTick(startAbs) : 0;
-    const toSec = follow
-      ? (abs) => ctxStartTime + (follow.timeAtTick(abs) - startAudioSec)
-      : (abs) => ctxStartTime + (abs - startAbs) * secondsPerTick;
     const lengthSec = follow
       ? (abs, ticks) => follow.timeAtTick(abs + ticks) - follow.timeAtTick(abs)
       : (abs, ticks) => ticks * secondsPerTick;
@@ -1875,9 +1875,9 @@ export default function TabEditor() {
     // 원곡: 시작 위치의 원곡 지점부터 같은 시계로 재생 (원곡보다 악보가 먼저 시작하면 그만큼 늦게 틂)
     const session = { bus, schedTimer: null, rafId: null, original: null, follow: !!follow };
     if (follow) {
-      const from = Math.max(0, startAudioSec);
+      const from = Math.max(0, leadAudioSec);
       if (from < activeAudio.buffer.duration) {
-        session.original = playOriginal(activeAudio.buffer, ctxStartTime + Math.max(0, -startAudioSec), from, originalMix.original / 100, bus);
+        session.original = playOriginal(activeAudio.buffer, t0 + Math.max(0, -leadAudioSec), from, originalMix.original / 100, bus);
       }
     }
 
@@ -1892,10 +1892,7 @@ export default function TabEditor() {
         return;
       }
 
-      const elapsed = Math.max(0, heardSec - ctxStartTime);
-      const abs = follow
-        ? Math.max(startAbs, follow.tickAtTime(startAudioSec + elapsed))
-        : startAbs + elapsed / secondsPerTick;
+      const abs = Math.max(startAbs, tickAtSec(heardSec)); // 카운트인 동안은 시작 위치에
       // 녹음이 악보 끝을 지나가면 마디를 늘려서 진행 바가 계속 보이게 함
       if (isRecording) {
         const m = fromAbs(playScore, abs).mIndex;
@@ -2895,13 +2892,13 @@ export default function TabEditor() {
 
     if (editorMode === 'INPUT' && pianoKeysOn && !e.altKey && PIANO_MAP[key] !== undefined && !e.repeat) {
       // 녹음 모드일 때 첫 건반을 누른 순간의 "정확한 시간"을 측정하여 퀀타이즈(스냅)
-      if (playbackState === 'RECORDING' && chordAccumulatorRef.current.size === 0) {
-        // 사용자는 출력 지연만큼 늦게 들리는 메트로놈에 맞춰 누르므로 지연을 빼고 계산
-        const elapsedSec = getAudioCtx().currentTime - getOutputLatency() - recordingStartTimeRef.current;
-        const elapsedTicks = elapsedSec > 0 ? elapsedSec / (60 / bpm / TPQ) : 0; // 카운트인 종료 이후
+      const take = recordTakeRef.current;
+      if (playbackState === 'RECORDING' && take && chordAccumulatorRef.current.size === 0) {
+        // 사용자는 출력 지연만큼 늦게 들리는 메트로놈(원곡)에 맞춰 누르므로 지연을 빼고 계산. 카운트인 중이면 녹음 시작 위치
+        // (녹음의 시계 tickAt: 고정 BPM 또는 원곡의 박)
+        const pressAbs = Math.max(take.originAbs, take.tickAt(getAudioCtx().currentTime - getOutputLatency()));
 
         // 마디 시작을 기준으로 입력 단위(step) 그리드에 가장 가까운 곳으로 반올림
-        const pressAbs = recordingStartAbsRef.current + elapsedTicks;
         const pos = fromAbs(score, Math.floor(pressAbs));
         const snapped = Math.round((pos.time + (pressAbs - Math.floor(pressAbs))) / currentStep) * currentStep;
 

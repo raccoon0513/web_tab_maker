@@ -217,11 +217,18 @@ export const detectNotes = (samples, inputRate, { chunk = 128, tracker: trackerO
 
 // --- 5. 악보 칸 맞추기 ---
 // note { start, end, pitch } (초, 녹음 시계) → { abs, ticks, pitch } 또는 null (녹음 시작 전)
-//   originSec: 녹음 시작(카운트인 끝) 시각, originAbs: 그 악보 위치(tick), secondsPerTick, step: 칸 (tick, 상태 줄 "길이")
+//   originAbs: 녹음 시작(카운트인 끝) 악보 위치(tick), step: 칸 (tick, 상태 줄 "길이")
+//   시계: tickAt(초) → 그 순간의 악보 위치(tick, 소수)를 주면 그것으로 (원곡 박을 따라가는 녹음),
+//         없으면 originSec(녹음 시작 시각) + secondsPerTick (고정 BPM)
 //   latencySec: 마이크·장치 지연 (소리가 실제보다 이만큼 늦게 들어옴)
 // 시작과 끝을 각각 칸에 맞춤 (끝도 맞춰서 다음 음과 겹치지 않음). 길이는 적어도 한 칸
-export const snapNote = (note, { originSec, originAbs = 0, secondsPerTick, step, latencySec = 0 }) => {
-  const ticksAt = (sec) => (sec - latencySec - originSec) / secondsPerTick;
+// 녹음 시계(초) → 녹음 시작 위치부터의 tick (지연을 뺌)
+const ticksFrom = ({ tickAt, originSec, originAbs = 0, secondsPerTick, latencySec = 0 }) => (tickAt
+  ? (sec) => tickAt(sec - latencySec) - originAbs
+  : (sec) => (sec - latencySec - originSec) / secondsPerTick);
+export const snapNote = (note, opts) => {
+  const { originAbs = 0, step } = opts;
+  const ticksAt = ticksFrom(opts);
   const a = Math.round(ticksAt(note.start) / step) * step;
   if (a < 0) return null;
   const b = Math.round(ticksAt(note.end) / step) * step;
@@ -253,9 +260,10 @@ export const snapNotes = (notes, opts) => {
 // opts는 snapNote와 같음. add(note) / tick(지금 초, 울리는 음의 시작 초 또는 null) / flush() 모두 → 지금 넣을 [{ abs, ticks, pitch }]
 const DETECT_MARGIN_SEC = 0.1; // 음이 시작하고 "울리는 음"으로 잡히기까지 (3프레임 + 창 반쯤)
 export const createNotePlacer = (opts) => {
-  const { originSec, originAbs = 0, secondsPerTick, step, latencySec = 0 } = opts;
-  let pending = null; // { snapped, sec(실제 길이), boundary(초) }
-  const boundaryOf = (s) => originSec + latencySec + (s.abs - originAbs + step / 2) * secondsPerTick;
+  const { originAbs = 0, step } = opts;
+  const ticksAt = ticksFrom(opts);
+  let pending = null; // { snapped, sec(실제 길이), boundary(녹음 시작부터 tick) }
+  const boundaryOf = (s) => s.abs - originAbs + step / 2;
   const take = () => {
     const out = pending ? [pending.snapped] : [];
     pending = null;
@@ -267,17 +275,17 @@ export const createNotePlacer = (opts) => {
     const sec = note.end - note.start;
     if (pending && pending.snapped.abs === snapped.abs) {
       if (sec > pending.sec) pending = { ...pending, snapped, sec };
-      return note.end >= pending.boundary ? take() : []; // 경계를 지나 끝났으면 이 칸에 더 올 음이 없음
+      return ticksAt(note.end) >= pending.boundary ? take() : []; // 경계를 지나 끝났으면 이 칸에 더 올 음이 없음
     }
     const out = take();
     const boundary = boundaryOf(snapped);
-    if (note.end >= boundary) out.push(snapped);
+    if (ticksAt(note.end) >= boundary) out.push(snapped);
     else pending = { snapped, sec, boundary };
     return out;
   };
   const tick = (nowSec, activeStart = null) => {
-    if (!pending || nowSec < pending.boundary + DETECT_MARGIN_SEC) return [];
-    if (activeStart !== null && activeStart < pending.boundary) return []; // 같은 칸의 음이 아직 울리는 중
+    if (!pending || ticksAt(nowSec - DETECT_MARGIN_SEC) < pending.boundary) return [];
+    if (activeStart !== null && ticksAt(activeStart) < pending.boundary) return []; // 같은 칸의 음이 아직 울리는 중
     return take();
   };
   return { add, tick, flush: take };
