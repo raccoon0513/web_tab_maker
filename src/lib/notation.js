@@ -132,7 +132,7 @@ const staffSpecs = (notation) => (notation.grand
 // --- 크기 ---
 
 export const LINE_WIDTH = 1200;          // 한 줄 폭 (px)
-const MIN_MEASURE_WIDTH = 90;
+// 마디 최소 폭은 "4/4에 8분음표 8개가 있는 마디"의 폭 (referenceWidth, 2026-12-07 사용자 결정)
 const MEASURE_PADDING = 28;              // 음표 양옆 여백
 const SPACING_FACTOR = 1.35;             // 최소 폭에 곱해 숨 쉴 틈을 줌
 const STAFF_TOP = 10;                    // 오선 위쪽 여유 (덧줄, 마디 번호)
@@ -373,10 +373,25 @@ const measureKey = (measure, mIndex, view, tieInfo, showSig, notation) => {
     // 앞뒤 조각의 음은 다른 마디에 있으므로 키에 같이 넣음 (앞 마디 음을 바꾸면 이 마디 붙임줄도 바뀜)
     return t ? `${b.time}:${t.hasPrev ? 1 : 0}${t.hasNext ? 1 : 0}:${t.prevIds || ''}:${t.nextIds || ''}` : '';
   }).join(',');
-  const mode = `${notation.grand ? `g${notation.split}` : 't'}${notation.markUnplaced ? 'u' : ''}`;
   // 코드 기호는 VexFlow 그림에 없고 마디 폭에만 영향 (글자 폭)
   const cw = chordMinWidth(measure);
-  return `${view}|${mode}|${mIndex}|${showSig ? 1 : 0}|${JSON.stringify(measure.timeSig)}|${JSON.stringify(measure.beats)}|${ties}${cw ? `|c${cw}` : ''}`;
+  return `${view}|${modeOf(notation)}|${mIndex}|${showSig ? 1 : 0}|${JSON.stringify(measure.timeSig)}|${JSON.stringify(measure.beats)}|${ties}${cw ? `|c${cw}` : ''}`;
+};
+
+const modeOf = (notation) => `${notation.grand ? `g${notation.split}` : 't'}${notation.markUnplaced ? 'u' : ''}`;
+
+// 마디 최소 폭: 4/4에 8분음표 8개가 있는 마디의 폭 (빈 마디, 온음표 하나뿐인 마디도 이만큼은 넓게. 박자와 상관없이 같음)
+// 보기·오선보 종류마다 한 번 재서 기억. 음은 임시표·덧줄 없는 자리 (큰보표 B4, 높은음 기타 B3 = 2번 줄 개방현)
+const referenceCache = new Map();
+const referenceWidth = (view, notation) => {
+  const key = `${view}|${modeOf(notation)}`;
+  if (!referenceCache.has(key)) {
+    const pitch = notation.grand ? 71 : 59;
+    const beats = Array.from({ length: 8 }, (_, i) => ({ time: i * (TPQ / 2), duration: TPQ / 2, notes: [{ pitch, string: 2 }] }));
+    const built = buildMeasure({ id: 0, timeSig: { num: 4, den: 4 }, beats }, 0, view, {}, notation);
+    referenceCache.set(key, built.minWidth * SPACING_FACTOR + MEASURE_PADDING);
+  }
+  return referenceCache.get(key);
 };
 
 // theme: 테마가 바뀌면 줄을 새로 만들어 다시 그림 (한 번 그린 VexFlow 객체를 다른 색으로 또 그리지 않도록)
@@ -395,6 +410,7 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
 
   // 마디마다 자연 폭 (줄 머리 장식 제외)
   if (widthCache.size > WIDTH_CACHE_LIMIT) widthCache.clear();
+  const minMeasure = referenceWidth(view, notation);
   const natural = score.map((m, i) => {
     let minWidth = widthCache.get(keys.at(i));
     if (minWidth === undefined) {
@@ -402,7 +418,7 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
       widthCache.set(keys.at(i), minWidth);
     }
     const extra = i > 0 && showSigs.at(i) ? timeSigWidth(view, sigs.at(i)) : 0;
-    return Math.max(MIN_MEASURE_WIDTH, minWidth * SPACING_FACTOR + MEASURE_PADDING, chordMinWidth(m)) + extra;
+    return Math.max(minMeasure, minWidth * SPACING_FACTOR + MEASURE_PADDING, chordMinWidth(m)) + extra;
   });
 
   // 마디를 통째로 줄에 채움

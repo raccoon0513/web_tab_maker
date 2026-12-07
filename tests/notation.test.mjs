@@ -1,8 +1,8 @@
 // 실행: npm test (tests/README.md 참고)
 // 오선보 칸 나누기: 마디 리듬(measureEvents)과 큰보표 오선마다의 리듬(staffEvents, ACCOMP_PLAN.md 6장),
-// 붙임줄 조각의 음 수가 다를 때 그리기(tieInfoOf, engrave)
+// 붙임줄 조각의 음 수가 다를 때 그리기(tieInfoOf, engrave), 마디 최소 폭(8분음표 8개 마디)
 import assert from 'node:assert/strict';
-import { measureEvents, staffEvents, tieInfoOf, engrave, VIEW_STAFF } from '../src/lib/notation.js';
+import { measureEvents, staffEvents, tieInfoOf, engrave, VIEW_STAFF, VIEW_BOTH, VIEW_TAB } from '../src/lib/notation.js';
 
 const upper = (n) => n.pitch >= 60;
 const lower = (n) => n.pitch < 60;
@@ -97,5 +97,25 @@ assert.deepEqual(tieIds(3, 1, 'tieEnds'), [], 'no tie into the added accompanime
 drawAll(tieScore, info, 'tie-test-narrow', 200);
 // 앞뒤 음 정보가 없는 예전 형식(hasPrev/hasNext만)도 같은 음끼리만 이음
 drawAll(tieScore, { '0-96': { hasPrev: false, hasNext: true }, '1-0': { hasPrev: true, hasNext: false } }, 'tie-test-old');
+
+// --- 마디 최소 폭 = 4/4에 8분음표 8개가 있는 마디의 폭 (2026-12-07 사용자 결정) ---
+// 같은 마디 둘을 그려 두 번째 마디 폭을 잼 (첫 마디는 줄 머리 장식 포함). 줄을 넓게 해서 늘리지 않음
+const even = (n, len, num = 4, den = 4) => ({ id: 1, timeSig: { num, den },
+  beats: Array.from({ length: n }, (_, i) => ({ time: i * len, duration: len, notes: [{ pitch: 64, string: 1 }] })) });
+const widthOf = (m, view, nt) => {
+  const e = quietly(() => engrave([m, { ...m, id: 2 }], view, {}, 'width-test', nt, 5000));
+  const ms = e.lines.flatMap((l) => l.measures);
+  assert.equal(e.lines.length, 1);
+  return ms[1].x1 - ms[1].x0;
+};
+const guitar = { grand: false, split: 60, markUnplaced: true };
+[[VIEW_STAFF, grand], [VIEW_BOTH, guitar], [VIEW_TAB, guitar]].forEach(([view, nt]) => {
+  const ref = widthOf(even(8, 24), view, nt);
+  assert.ok(ref > 120, `${view}: 8분음표 8개 마디 ${ref}`);
+  // 빈 마디, 온음표 하나, 4분음표 넷, 3/4 마디는 모두 그 폭
+  [even(0, 0), even(1, 192), even(4, 48), even(3, 48, 3, 4)].forEach((m) => assert.equal(widthOf(m, view, nt), ref, `${view}: ${m.beats.length}음`));
+  // 음이 더 많은 마디는 더 넓게
+  assert.ok(widthOf(even(16, 12), view, nt) > ref, `${view}: 16분음표 16개`);
+});
 
 console.log('notation tests passed');
