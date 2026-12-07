@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {
   DETECT_RATE, MIN_RMS, midiOfFreq, freqOfMidi, createResampler, yin, createNoteTracker, detectNotes, snapNote, snapNotes,
+  createNotePlacer,
 } from '../src/lib/pitchDetect.js';
 
 const RATE = 48000;
@@ -170,6 +171,38 @@ assert.deepEqual(notesOf(noise(1, 0.2)), [], 'loud noise');
     { abs: 240, ticks: 24, pitch: 64 },
     { abs: 264, ticks: 24, pitch: 65 },
   ]);
+}
+
+// 5-2. 녹음 중 하나씩 넣기 (createNotePlacer): 192칸의 경계(가운데) = 10.125초, 기다림 = 경계 + 0.1초
+{
+  const opts = { originSec: 10, originAbs: 192, secondsPerTick: 60 / 120 / 48, step: 24 };
+  // 경계를 지나 끝난 음은 바로
+  let p = createNotePlacer(opts);
+  assert.deepEqual(p.add({ start: 10.26, end: 10.74, pitch: 60 }), [{ abs: 216, ticks: 48, pitch: 60 }]);
+  assert.deepEqual(p.flush(), []);
+  // 짧은 음(꺾어 부르기 앞소리) 뒤 같은 칸에서 시작한 더 긴 음 → 긴 음만, 그 음이 끝나는 순간
+  p = createNotePlacer(opts);
+  assert.deepEqual(p.add({ start: 10.0, end: 10.05, pitch: 60 }), []);
+  assert.deepEqual(p.tick(10.1, null), []);
+  assert.deepEqual(p.tick(10.3, 10.08), []);                     // 같은 칸에서 시작한 음이 아직 울림
+  assert.deepEqual(p.add({ start: 10.08, end: 10.4, pitch: 62 }), [{ abs: 192, ticks: 48, pitch: 62 }]);
+  // 짧은 음 뒤에 아무것도 없으면 경계 + 0.1초 뒤에
+  p = createNotePlacer(opts);
+  assert.deepEqual(p.add({ start: 10.0, end: 10.05, pitch: 60 }), []);
+  assert.deepEqual(p.tick(10.2, null), []);
+  assert.deepEqual(p.tick(10.23, null), [{ abs: 192, ticks: 24, pitch: 60 }]);
+  assert.deepEqual(p.tick(10.5, null), []);
+  // 짧은 음 뒤 다음 칸의 음 → 둘 다
+  p = createNotePlacer(opts);
+  p.add({ start: 10.0, end: 10.05, pitch: 60 });
+  assert.deepEqual(p.add({ start: 10.2, end: 10.5, pitch: 64 }), [{ abs: 192, ticks: 24, pitch: 60 }, { abs: 216, ticks: 24, pitch: 64 }]);
+  // 같은 칸의 두 짧은 음 → 긴 것, 녹음을 멈추면 flush로
+  p = createNotePlacer(opts);
+  p.add({ start: 10.0, end: 10.07, pitch: 60 });
+  assert.deepEqual(p.add({ start: 10.08, end: 10.11, pitch: 62 }), []);
+  assert.deepEqual(p.flush(), [{ abs: 192, ticks: 24, pitch: 60 }]);
+  // 녹음 시작 전 음은 버림
+  assert.deepEqual(createNotePlacer(opts).add({ start: 9.5, end: 9.8, pitch: 60 }), []);
 }
 
 console.log('pitchDetect: all tests passed');

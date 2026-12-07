@@ -72,7 +72,10 @@
                                  .advance-toggle = TAB 입력 자동 전진 버튼, 같은 모양의 켜고 끄는 버튼에도 씀
                                  (켬 = 강조색 바탕, 끔 = 테두리만).
                                  .keyboard-input-toggle = 입력 모드 "컴퓨터 건반" 버튼, Alt+K,
-                                 .chord-follow-toggle = 입력·TAB 입력·코드 모드 "코드 같이" 버튼)
+                                 .chord-follow-toggle = 입력·TAB 입력·코드 모드 "코드 같이" 버튼,
+                                 .mic-toggle = 입력 모드 "마이크" 버튼 (MIC_PLAN.md))
+           .mic-meter              마이크가 켜져 있을 때 버튼 옆: .mic-level 소리 크기 막대(.mic-level-bar),
+                                   .mic-note 지금 들리는 음 이름 (.is-held = 음으로 잡힌 동안, 아니면 흐리게)
          .status-message         오른쪽 안내 문구
        .key-panel              화면 건반 (입력 모드에서만)
          .octave-bar             옥타브 바 (.octave-window 칠 수 있는 범위, .octave-out-of-range 기타 음역 밖,
@@ -546,6 +549,18 @@ body {
 }
 .status-cell b { color: var(--text); font-weight: 600; }
 .status-cell.on b { color: var(--accent); }
+/* 마이크 표시: 소리 크기 막대 + 음 이름 (MicMeter, 화면 주기마다 바뀜) */
+.mic-meter { display: inline-flex; align-items: center; gap: 4px; }
+.mic-level {
+  width: 40px;
+  height: 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.mic-level-bar { display: block; height: 100%; background: var(--accent); }
+.status-cell .mic-note { min-width: 28px; color: var(--muted); font-weight: 600; }
+.status-cell .mic-note.is-held { color: var(--accent); }
 .status-message { flex: 1; display: flex; align-items: center; padding: 0 10px; justify-content: flex-end; }
 .status-message.error { color: var(--play); }
 

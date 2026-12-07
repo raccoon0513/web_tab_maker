@@ -12,7 +12,10 @@ import FretboardPanel from './components/FretboardPanel';
 import { buildScoreTimeline, measureTime, measureAt, retimeTimeline } from './lib/tutorial';
 import { sourceToScore, GRID_CHOICES, DEFAULT_GRID } from './lib/midiToScore';
 import { scoreToMidi, MUTE_CHANNEL } from './lib/midiExport';
-import { clearRange, deleteRange, beatSpanAt, nextBeatAfter, tieStartAt, copyRange, pasteAt, duplicateRange } from './lib/scoreEdit';
+import { clearRange, deleteRange, beatSpanAt, nextBeatAfter, tieStartAt, copyRange, pasteAt, duplicateRange, addNoteAt } from './lib/scoreEdit';
+import { createNotePlacer } from './lib/pitchDetect';
+import { startMicInput } from './lib/micInput';
+import MicMeter from './components/MicMeter';
 import {
   getAudioCtx, getOutputLatency, resumeAudioCtx, createBus, stopBus,
   playTone, playPercussiveMute, playMetronomeClick, releaseVoice,
@@ -229,6 +232,37 @@ const loadOctave = () => {
 };
 // 기타로 칠 수 있는 음 범위 (6번 줄 개방 E2 ~ 1번 줄 24프렛 E6)
 const GUITAR_RANGE = [40, 88];
+
+// --- 마이크 단음 입력 (MIC_PLAN.md) ---
+// 녹음 한 번(take)에 넣은 악보 → 그 녹음 번호. 되돌리기 쌓기가 한 녹음을 한 번으로 묶을 때 씀
+const recordTakeOf = new WeakMap();
+let recordTakeCount = 0;
+// mIndex 마디까지 빈 마디를 붙인 악보 (이미 있으면 그대로). 녹음 중 악보면 녹음 번호를 이어 줌:
+// 빈 마디 붙이기(진행 바·커서)와 마이크 음이 한 번에 반영될 때 번호가 끊기면 그 녹음이 되돌리기 두 번으로 나뉨
+const growScore = (prev, mIndex) => {
+  if (mIndex < prev.length) return prev;
+  const next = ensureMeasures(cloneScore(prev), mIndex);
+  const take = recordTakeOf.get(prev);
+  if (take !== undefined) recordTakeOf.set(next, take);
+  return next;
+};
+// 마이크·장치 지연 (초): 메트로놈은 출력 지연만큼 늦게 들리고, 거기에 맞춰 낸 소리는 마이크 지연만큼 늦게 들어옴
+const micLatencyOf = (mic) => getOutputLatency() + (mic ? mic.inputLatency : 0);
+// 녹음 중 마이크 음을 악보 칸에 맞추는 것 (pitchDetect.js createNotePlacer). 처음 마이크 음이 올 때 만듦
+const placerOf = (take, mic) => {
+  if (!take.placer) {
+    take.placer = createNotePlacer({
+      originSec: take.originSec, originAbs: take.originAbs, secondsPerTick: take.secondsPerTick, step: take.step,
+      latencySec: micLatencyOf(mic),
+    });
+  }
+  return take.placer;
+};
+const micErrorText = (e) => {
+  if (e && e.name === 'NotAllowedError') return '마이크를 쓸 수 없습니다 (브라우저에서 마이크 허용이 꺼져 있음).';
+  if (e && e.name === 'NotFoundError') return '마이크를 찾지 못했습니다.';
+  return `마이크를 열지 못했습니다 (${(e && (e.message || e.name)) || '알 수 없는 오류'}).`;
+};
 
 // 음표 길이 버튼: Bravura(악보 글꼴)의 음표 기호. DURATION_STEPS와 같은 순서
 const DURATION_BUTTONS = [
@@ -1122,7 +1156,7 @@ export default function TabEditor() {
         if (!rangeAnchor) setRangeAnchor({ ...p, len: anchorLen });
         setRangeEdge(edge);
         const head = edge > anchorAbs ? snapChordPos(fromAbs(score, Math.max(anchorAbs, edge - 1))) : fromAbs(score, edge);
-        setScore(prev => (fromAbs(prev, edge).mIndex >= prev.length ? ensureMeasures(cloneScore(prev), fromAbs(prev, edge).mIndex) : prev));
+        setScore(prev => growScore(prev, fromAbs(prev, edge).mIndex));
         setCursor(head);
         return;
       }
@@ -1130,7 +1164,7 @@ export default function TabEditor() {
       const pAbs = toAbs(score, p.mIndex, p.time);
       const target = right ? pAbs + chordUnitAt(p.mIndex) : Math.max(0, pAbs - 1);
       const next = right ? fromAbs(score, target) : snapChordPos(fromAbs(score, target));
-      setScore(prev => (next.mIndex >= prev.length ? ensureMeasures(cloneScore(prev), next.mIndex) : prev));
+      setScore(prev => growScore(prev, next.mIndex));
       setCursor(right ? next : (pAbs === 0 ? p : next));
     }
   };
@@ -1527,11 +1561,96 @@ export default function TabEditor() {
   };
 
   // 상태 줄 오른쪽에 잠시 메시지 표시 (오류는 붉게)
-  const showStatus = (text, isError = false) => {
+  const showStatus = useCallback((text, isError = false) => {
     clearTimeout(statusTimerRef.current);
     setStatus({ text, isError });
     statusTimerRef.current = setTimeout(() => setStatus(null), STATUS_CLEAR_MS);
+  }, []);
+
+  // --- 마이크 단음 입력 (MIC_PLAN.md) ---
+  // 상태 줄 "마이크"를 켜면 녹음 버튼이 마이크 음도 받음: 음이 끝날 때마다 상태 줄 "길이" 칸에 맞춰 악보에 넣음 (건반 녹음도 그대로).
+  // 녹음 한 번에 넣은 음은 되돌리기 한 번 (아래 되돌리기 쌓기). 마이크는 입력 모드의 악보 화면에서만 열림 (다른 모드·튜토에서는 닫고, 돌아오면 다시 엶)
+  const [micOn, setMicOn] = useState(false);
+  const micRef = useRef(null);            // 열린 마이크 (startMicInput 반환값)
+  const micListenersRef = useRef(new Set());
+  const subscribeMic = useCallback((fn) => {
+    micListenersRef.current.add(fn);
+    return () => micListenersRef.current.delete(fn);
+  }, []);
+  const recordTakeRef = useRef(null);     // 녹음 중: { id, originSec, originAbs, secondsPerTick, step, isPiano, placer, added, skipped }
+
+  // 마이크 음을 악보에 넣음 (악기 범위 밖은 버리고 셈). 녹음 중 연달아 오므로 앞 결과에 이어서(setScore 함수형)
+  const insertTakeNotes = useCallback((take, list) => {
+    const [lo, hi] = take.isPiano ? [PIANO_LOWEST, PIANO_HIGHEST] : [LOWEST_PITCH, GUITAR_RANGE[1]];
+    const ok = list.filter((n) => n.pitch >= lo && n.pitch <= hi);
+    take.skipped += list.length - ok.length;
+    if (ok.length === 0) return;
+    take.added += ok.length;
+    setScore((prev) => {
+      const next = ok.reduce((m, n) => addNoteAt(m, n.abs, n.ticks, n.pitch, { isPiano: take.isPiano, tuning: TUNING }), prev);
+      recordTakeOf.set(next, take.id);
+      return next;
+    });
+  }, []);
+  // 마이크에서 끝난 음, 프레임(16ms마다: 소리 크기 표시 + 기다리던 짧은 음 넣기). 녹음 중일 때만 악보에
+  const handleMicNote = useCallback((note) => {
+    const take = recordTakeRef.current;
+    if (take) insertTakeNotes(take, placerOf(take, micRef.current).add(note));
+  }, [insertTakeNotes]);
+  const handleMicFrame = useCallback((frame) => {
+    micListenersRef.current.forEach((fn) => fn(frame));
+    const take = recordTakeRef.current;
+    if (take && take.placer) insertTakeNotes(take, take.placer.tick(frame.time, frame.active ? frame.active.start : null));
+  }, [insertTakeNotes]);
+  // 마이크에 남은 음(울리던 음, 기다리던 짧은 음)을 이 녹음에 넣음 (녹음이 끝나거나 마이크를 닫을 때)
+  const drainMic = useCallback((take) => {
+    const mic = micRef.current;
+    if (!mic) return;
+    const placer = placerOf(take, mic);
+    insertTakeNotes(take, [...mic.flush().flatMap((n) => placer.add(n)), ...placer.flush()]);
+  }, [insertTakeNotes]);
+  // 녹음이 끝날 때 (finishPlayback): 남은 마이크 음을 넣고, 마이크를 썼으면 넣은 음 수를 알림
+  const endRecordTake = useCallback(() => {
+    const take = recordTakeRef.current;
+    if (!take) return;
+    drainMic(take);
+    recordTakeRef.current = null;
+    if (!take.placer) return;
+    const skipped = take.skipped ? ` (${take.isPiano ? '피아노' : '기타'} 범위 밖 ${take.skipped}개는 넣지 않음)` : '';
+    showStatus(take.added ? `마이크로 음 ${take.added}개를 넣었습니다.${skipped}` : `마이크로 넣은 음이 없습니다.${skipped}`);
+  }, [drainMic, showStatus]);
+
+  const toggleMic = () => {
+    const next = !micOn;
+    setMicOn(next);
+    showStatus(next ? '마이크 입력을 켰습니다.' : '마이크 입력을 껐습니다.');
   };
+  // 마이크 열고 닫기: 켜져 있고 입력 모드 악보 화면이면 엶. 여는 사이에 꺼지면 열린 뒤 바로 닫음
+  const micLive = micOn && editorMode === 'INPUT' && !isTutorialView;
+  useEffect(() => {
+    if (!micLive) return undefined;
+    let cancelled = false;
+    let mic = null;
+    resumeAudioCtx()
+      .then((ctx) => startMicInput(ctx, { onNote: handleMicNote, onLevel: handleMicFrame }))
+      .then((opened) => {
+        if (cancelled) { opened.close(); return; }
+        mic = opened;
+        micRef.current = opened;
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setMicOn(false);
+        showStatus(micErrorText(e), true);
+      });
+    return () => {
+      cancelled = true;
+      if (!mic) return;
+      if (recordTakeRef.current) drainMic(recordTakeRef.current);
+      micRef.current = null;
+      mic.close();
+    };
+  }, [micLive, handleMicNote, handleMicFrame, drainMic, showStatus]);
 
   // 진행 바: 재생 위치(절대 틱)를 화면 좌표로 바꿔 세로선을 직접 옮김
   //    매 프레임 React 렌더링을 일으키지 않도록 DOM 스타일만 수정
@@ -1579,13 +1698,14 @@ export default function TabEditor() {
     }
     if (playheadRef.current) playheadRef.current.style.display = 'none';
     playheadLineRef.current = null;
+    endRecordTake();
     setPlaybackState('STOPPED');
 
     if (prePlaybackCursorRef.current) {
       setCursor(prePlaybackCursorRef.current);
       prePlaybackCursorRef.current = null;
     }
-  }, []);
+  }, [endRecordTake]);
 
   // 정지 로직: 예약된 오디오 취소 및 커서 원래 위치로 복귀
   const handleStop = useCallback(() => finishPlayback(true), [finishPlayback]);
@@ -1633,6 +1753,11 @@ export default function TabEditor() {
       ctxStartTime += ts.num * unitSec;
       recordingStartTimeRef.current = ctxStartTime;
       recordingStartAbsRef.current = startAbs;
+      recordTakeCount += 1;
+      recordTakeRef.current = {
+        id: recordTakeCount, originSec: ctxStartTime, originAbs: startAbs, secondsPerTick, step: currentStep, isPiano,
+        placer: null, added: 0, skipped: 0,
+      };
     }
     // 악보 위치(tick) → 오디오 시계, 길이(tick) → 초. 원곡을 따라가면 원곡의 박 시각으로
     const startAudioSec = follow ? follow.timeAtTick(startAbs) : 0;
@@ -1775,7 +1900,7 @@ export default function TabEditor() {
       if (isRecording) {
         const m = fromAbs(playScore, abs).mIndex;
         if (m >= scoreLenRef.current) {
-          setScore(prev => (prev.length > m ? prev : ensureMeasures(cloneScore(prev), m)));
+          setScore(prev => growScore(prev, m));
         }
       }
       updatePlayhead(abs, playScore);
@@ -1786,7 +1911,7 @@ export default function TabEditor() {
     schedule();
     session.schedTimer = setInterval(schedule, SCHEDULE_INTERVAL_MS);
     session.rafId = requestAnimationFrame(frame);
-  }, [score, bpm, cursor, handleStop, finishPlayback, isMetronome, isPiano, followOriginal, sourceSync, activeAudio, originalMix]);
+  }, [score, bpm, cursor, currentStep, handleStop, finishPlayback, isMetronome, isPiano, followOriginal, sourceSync, activeAudio, originalMix]);
 
   // 튜토 재생: 튜토 화면의 지금 위치부터, 화면에 떨어지는 막대 그대로 소리냄
   //    - 정지하면 그 자리에 멈춤 (다시 누르면 이어서). 끝까지 갔으면 처음부터
@@ -1957,6 +2082,8 @@ export default function TabEditor() {
     segBeats.forEach(({ measure, beat }) => {
       if (beat.notes.length === 0) measure.beats = measure.beats.filter(b => b !== beat);
     });
+    // 녹음 중 건반 음도 그 녹음의 되돌리기 한 번에 묶음
+    if (overrideTime && recordTakeRef.current) recordTakeOf.set(newScore, recordTakeRef.current.id);
     setScore(newScore);
 
     // 녹음 모드가 아닐 때만 커서를 물리적으로 전진시킴
@@ -2442,7 +2569,7 @@ export default function TabEditor() {
       entry.timer = setTimeout(() => {
         if (pendingFretRef.current !== entry) return;
         pendingFretRef.current = null;
-        setScore(prev => (nextPos.mIndex >= prev.length ? ensureMeasures(cloneScore(prev), nextPos.mIndex) : prev));
+        setScore(prev => growScore(prev, nextPos.mIndex));
         setCursor(nextPos);
       }, TWO_DIGIT_MS);
     }
@@ -2505,6 +2632,7 @@ export default function TabEditor() {
   const redoStackRef = useRef([]);
   const lastStateRef = useRef(null);   // 마지막으로 화면에 반영된 { score, instrument, cursor }
   const restoringRef = useRef(null);   // 되돌리기로 넣은 상태는 다시 쌓지 않음
+  const lastPushedTakeRef = useRef(undefined); // 마지막으로 쌓은 변화의 녹음 번호 (녹음 한 번 = 되돌리기 한 번)
   useEffect(() => {
     const last = lastStateRef.current;
     const now = { score, instrument, cursor };
@@ -2516,6 +2644,10 @@ export default function TabEditor() {
       && score.slice(last.score.length).every(m => m.beats.length === 0 && !(m.chords && m.chords.length))
       && JSON.stringify(score.slice(0, last.score.length)) === JSON.stringify(last.score);
     if (onlyEmptyMeasuresAdded) return;
+    // 같은 녹음의 다음 음: 녹음 전 모습이 이미 쌓여 있음
+    const take = recordTakeOf.get(score);
+    if (take !== undefined && take === lastPushedTakeRef.current) return;
+    lastPushedTakeRef.current = take;
     undoStackRef.current.push(last);
     if (undoStackRef.current.length > HISTORY_LIMIT) undoStackRef.current.shift();
     redoStackRef.current = [];
@@ -2755,7 +2887,7 @@ export default function TabEditor() {
       setRangeEdge(edge);
       // 커서는 움직이는 쪽 끝 열에
       const next = fromAbs(score, edge > anchorAbs ? Math.max(anchorAbs, edge - currentStep) : edge);
-      setScore(prev => (fromAbs(prev, edge).mIndex >= prev.length ? ensureMeasures(cloneScore(prev), fromAbs(prev, edge).mIndex) : prev));
+      setScore(prev => growScore(prev, fromAbs(prev, edge).mIndex));
       setCursor(next);
       return;
     }
@@ -2834,7 +2966,7 @@ export default function TabEditor() {
       setRangeAnchor(null);
       const next = moveCursor(score, cursor, currentStep);
       // 커서가 악보 끝을 넘어가면 마디를 새로 만듦 (마지막 마디의 박자표를 이어받음)
-      setScore(prev => (next.mIndex >= prev.length ? ensureMeasures(cloneScore(prev), next.mIndex) : prev));
+      setScore(prev => growScore(prev, next.mIndex));
       setCursor(next);
     }
 
@@ -3205,6 +3337,13 @@ export default function TabEditor() {
             <span className="status-cell">
               <button className="tool-button advance-toggle keyboard-input-toggle" aria-pressed={pianoKeysOn} onClick={togglePianoKeys}
                 title="켜면 컴퓨터 키보드(Z~/, Q~P)로 음을 넣음 (Alt+K). 화면 건반은 늘 동작">컴퓨터 건반</button>
+            </span>
+          )}
+          {editorMode === 'INPUT' && (
+            <span className="status-cell">
+              <button className="tool-button advance-toggle mic-toggle" aria-pressed={micOn} onClick={toggleMic}
+                title="켜면 녹음할 때 마이크로 부르거나 친 음(한 번에 한 음)도 넣음. 이어폰을 쓰면 메트로놈 소리가 섞이지 않음">마이크</button>
+              {micOn && <MicMeter subscribe={subscribeMic} />}
             </span>
           )}
           {editorMode === 'TAB' && <span className="status-cell">줄 <b>{tabString}번</b> <kbd>↑</kbd><kbd>↓</kbd></span>}

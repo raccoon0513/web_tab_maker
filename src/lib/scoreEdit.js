@@ -175,6 +175,11 @@ export const pasteAt = (measures, at, clip, { isPiano = false, tuning = STANDARD
   return layout(measures, items.sort((a, b) => a.abs - b.abs));
 };
 
+// 음 하나를 abs 위치에 ticks 길이로 넣음 (마이크 녹음, MIC_PLAN.md 4장). 합치는 규칙은 붙여넣기와 같음:
+// 같은 순간 비트가 있으면 그 비트에 더함(비트 길이는 그대로, 더 길면 sustain), 기타는 빈 줄 중 가장 낮은 프렛, 마디를 넘으면 붙임줄
+export const addNoteAt = (measures, abs, ticks, pitch, opts) =>
+  pasteAt(measures, abs, { length: ticks, items: [{ offset: 0, beat: { time: 0, duration: ticks, notes: [{ pitch }] } }] }, opts);
+
 // 구간을 바로 뒤에 복제 (Ctrl+D): 구간 끝에 같은 길이만큼 자리를 만들어 뒤를 밀고, 거기에 구간 내용을 붙임
 export const duplicateRange = (measures, start, end, opts) =>
   pasteAt(insertSpace(measures, end, end - start), end, copyRange(measures, start, end), opts);

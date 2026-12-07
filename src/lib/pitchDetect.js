@@ -244,3 +244,41 @@ export const snapNotes = (notes, opts) => {
     return next && s.abs + s.ticks > next.abs ? { ...s, ticks: next.abs - s.abs } : s;
   });
 };
+
+// 녹음 중 끝난 음을 하나씩 받아 악보에 넣을 음을 내줌 (실시간판 snapNotes)
+// 같은 칸에 두 음이 걸리면 실제로 더 길게 낸 음. 겹칠 수 있는 것은 "칸 가운데(경계)보다 일찍 끝난 짧은 음 + 그 경계 전에 시작한 다음 음"뿐이라
+// (경계를 지나 끝난 음 뒤의 음은 다음 칸 이후로 맞춰짐), 그런 짧은 음만 잠깐 들고 있다가
+//   - 같은 칸의 다음 음이 끝나면 둘 중 긴 것을 남기고,
+//   - 경계 + DETECT_MARGIN_SEC가 지나도록 경계 전에 시작한 음이 없거나, 다른 칸의 음이 오면 넣음.
+// opts는 snapNote와 같음. add(note) / tick(지금 초, 울리는 음의 시작 초 또는 null) / flush() 모두 → 지금 넣을 [{ abs, ticks, pitch }]
+const DETECT_MARGIN_SEC = 0.1; // 음이 시작하고 "울리는 음"으로 잡히기까지 (3프레임 + 창 반쯤)
+export const createNotePlacer = (opts) => {
+  const { originSec, originAbs = 0, secondsPerTick, step, latencySec = 0 } = opts;
+  let pending = null; // { snapped, sec(실제 길이), boundary(초) }
+  const boundaryOf = (s) => originSec + latencySec + (s.abs - originAbs + step / 2) * secondsPerTick;
+  const take = () => {
+    const out = pending ? [pending.snapped] : [];
+    pending = null;
+    return out;
+  };
+  const add = (note) => {
+    const snapped = snapNote(note, opts);
+    if (!snapped) return [];
+    const sec = note.end - note.start;
+    if (pending && pending.snapped.abs === snapped.abs) {
+      if (sec > pending.sec) pending = { ...pending, snapped, sec };
+      return note.end >= pending.boundary ? take() : []; // 경계를 지나 끝났으면 이 칸에 더 올 음이 없음
+    }
+    const out = take();
+    const boundary = boundaryOf(snapped);
+    if (note.end >= boundary) out.push(snapped);
+    else pending = { snapped, sec, boundary };
+    return out;
+  };
+  const tick = (nowSec, activeStart = null) => {
+    if (!pending || nowSec < pending.boundary + DETECT_MARGIN_SEC) return [];
+    if (activeStart !== null && activeStart < pending.boundary) return []; // 같은 칸의 음이 아직 울리는 중
+    return take();
+  };
+  return { add, tick, flush: take };
+};

@@ -1,7 +1,7 @@
 // 실행: npm test (tests/README.md 참고)
 // 구간 편집 (scoreEdit.js): 시간표로 펼치기·다시 나누기, 지우기(자리 유지 / 당기기), 자리 만들기, 붙임줄 묶음
 import assert from 'node:assert/strict';
-import { flatten, layout, clearRange, deleteRange, insertSpace, beatSpanAt, nextBeatAfter, tieStartAt, copyRange, pasteAt, duplicateRange } from '../src/lib/scoreEdit.js';
+import { flatten, layout, clearRange, deleteRange, insertSpace, beatSpanAt, nextBeatAfter, tieStartAt, copyRange, pasteAt, duplicateRange, addNoteAt } from '../src/lib/scoreEdit.js';
 import { makeMeasure } from '../src/lib/scoreModel.js';
 
 const M = (beats, sig = { num: 4, den: 4 }) => ({ ...makeMeasure(1, sig), beats });
@@ -94,5 +94,21 @@ assert.equal(ties.size, 2, 'original + pasted chain');
 const dup = duplicateRange(song, 0, 96, { isPiano: true });
 assert.deepEqual(flatten(dup).map((it) => [it.abs, it.beat.notes[0].pitch]),
   [[0, 60], [48, 62], [96, 60], [144, 62], [240, 64], [288, 64], [384, 65]]);
+
+// --- 음 하나 넣기 (마이크 녹음, addNoteAt) ---
+{
+  // 빈 곳: 새 비트, 기타는 빈 줄 중 가장 낮은 프렛 (A3 = 3번 줄 2프렛)
+  const one = addNoteAt([M([])], 48, 96, 57, {});
+  assert.deepEqual(shape(one), [[[48, 96, '57', '']]]);
+  assert.equal(one[0].beats[0].notes[0].string, 3, 'A3 = 3번 줄 2프렛');
+  // 마디를 넘으면 붙임줄, 마디가 모자라면 늘림
+  assert.deepEqual(shape(addNoteAt([M([])], 144, 96, 60, { isPiano: true })), [[[144, 48, '60', 'T']], [[0, 48, '60', 'T']]]);
+  // 같은 순간 비트가 있으면 더함 (비트 길이 그대로, 더 긴 음은 sustain), 피아노는 같은 높이 하나
+  const base = [M([{ time: 0, duration: 48, notes: [n(48)] }])];
+  const merged = addNoteAt(base, 0, 96, 60, { isPiano: true });
+  assert.deepEqual(shape(merged), [[[0, 48, '48+60', '']]]);
+  assert.equal(merged[0].beats[0].notes[1].sustain, 96);
+  assert.deepEqual(shape(addNoteAt(base, 0, 48, 48, { isPiano: true })), [[[0, 48, '48', '']]]);
+}
 console.log('scoreEdit copy/paste: all tests passed');
 

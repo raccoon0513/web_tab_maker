@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 51개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 52개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -41,7 +41,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/scoreModel.js` | 악보 데이터 형식, 저장/불러오기, 옛 형식 변환, 시간(tick) 계산 |
 | `src/lib/chords.js` | 코드 기호: 근음·종류 표(`ROOT_CHOICES`, `QUALITIES`), 이름 쓰기·읽기(`chordName`, `parseChordName`), 구성음, 반음 옮기기, 악보 안의 자리(`setChordAt`, `flattenChords`, `layoutChords`), 음에서 코드 알아보기(`recognizeChord`) |
 | `src/lib/guitar.js` | 기타 지식: 튜닝, 프렛 계산, `noteId`, `playableOn`, 입력할 때 줄 고르기 `lowestFretString` |
-| `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기 |
+| `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기, 음 하나 넣기 `addNoteAt`(마이크) |
 | `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐. 편곡 모드(`arrange`)는 음을 빼거나 베이스를 옥타브 올릴 수 있음 |
 | `src/lib/guitarArrange.js` | 기타 편곡 1단계 `arrangeForGuitar`: 음역 맞추기(`foldRange`) + 손에 맞추기(편곡 모드 배치). 원곡 → 기타 변환과 "기타용으로 정리" 버튼이 씀 |
 | `src/lib/guitarReduce.js` | 기타 편곡 2단계 `reduceForGuitar`: 원곡을 멜로디 + 베이스 + 화음으로 덜어냄 (솔로 편곡). 기타 변환 옵션 목록·기본값·검사, 편집기 악보 → 원곡 모양 `scoreToSource`도 여기 |
@@ -60,7 +60,9 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/midiExport.js` | 악보 → MIDI 파일 (기타는 줄마다 채널). `scoreToNoteEvents`, `MUTE_CHANNEL`은 scoreNotes.js에서 가져와 다시 내보냄 |
 | `src/lib/audio.js` | 소리 (Web Audio API 직접 사용): 삼각파, 기타음(Karplus-Strong), EQ, 메트로놈, 원곡 소리 재생(`playOriginal`) |
 | `src/lib/audioSync.js` | 원곡 같이 재생 계산: 맞춤 정보(.json) 읽기 `parseSyncJson`, 악보 tick ↔ 원곡 초 `makeTimeMap` |
-| `src/lib/pitchDetect.js` | 마이크 단음 입력 계산 (`MIC_PLAN.md`): 표본 줄이기(`createResampler`), 음 높이 찾기(`yin`), 프레임 흐름(`createPitchStream`), 음 나누기(`createNoteTracker`, `detectNotes`), 악보 칸 맞추기(`snapNote`). 화면 연결은 아직 (2단계) |
+| `src/lib/pitchDetect.js` | 마이크 단음 입력 계산 (`MIC_PLAN.md`): 표본 줄이기(`createResampler`), 음 높이 찾기(`yin`), 프레임 흐름(`createPitchStream`), 음 나누기(`createNoteTracker`, `detectNotes`), 악보 칸 맞추기(`snapNote`), 녹음 중 하나씩 넣기(`createNotePlacer`: 같은 칸이면 더 길게 낸 음) |
+| `src/lib/micInput.js` | 마이크 열기와 표본 받기 `startMicInput` (AudioWorklet, 오디오 시계로 시각 맞춤) → pitchDetect.js. 소리 크기 막대 길이 `levelOfRms` |
+| `src/components/MicMeter.jsx` | 상태 줄 마이크 표시 (소리 크기 막대 + 지금 들리는 음 이름) |
 | `src/components/Icons.jsx` | 툴바 아이콘 |
 | `tests/` | 테스트와 실행 스크립트. 자세한 것은 `tests/README.md` |
 
@@ -183,6 +185,13 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
 - **되돌리기 / 다시 하기**: Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y (입력·선택·기호 모드). score·instrument가 바뀔 때 바뀌기 전 { score, instrument, cursor }를
   쌓음(최근 100번, `undoStackRef`). 음 편집·붙여넣기·박자표·악기 전환·원곡 변환·파일 열기·새 악보 모두 포함, BPM은 제외.
   커서가 끝을 넘어 빈 마디만 늘어난 변화는 쌓지 않음. 되돌리면 커서는 편집 직전 자리, 선택은 풀림, 재생 중이면 멈춤. 새로고침하면 기록은 사라짐.
+  녹음 한 번(건반·마이크)에 넣은 음은 되돌리기 한 번 (2026-12-07 마이크 2단계부터, `recordTakeOf`로 그 녹음의 첫 변화만 쌓음).
+- **마이크 단음 입력** (2026-12-07, `MIC_PLAN.md` 1·2단계): 입력 모드 상태 줄 "마이크" 버튼(`.mic-toggle`, 기억 안 함, 기본 꺼짐) + 옆에 소리 크기·지금 음 이름(`MicMeter`).
+  켜져 있으면 녹음 버튼이 마이크 음도 받음: 한 번에 한 음, 음이 끝나는 순간 시작·끝을 상태 줄 "길이" 칸에 맞춰 넣음(길게 부르면 길게, 적어도 한 칸).
+  카운트인 중 음은 버림, 같은 칸에 두 음이면 더 길게 낸 음, 악기 범위 밖은 버림(알림에 수), 합치기는 붙여넣기 규칙(기타는 빈 줄 중 가장 낮은 프렛).
+  녹음을 멈추면 "마이크로 음 N개를 넣었습니다". 녹음이 아닐 때는 음 이름만 보이고 넣지 않음.
+  브라우저 잡음 제거·에코 제거·자동 음량은 끄고 받아서 이어폰이 필요 (스피커의 메트로놈·악보 소리도 음으로 잡힘).
+  마이크는 입력 모드 악보 화면에서만 열림 (선택·TAB 입력·코드 모드, 튜토에서는 닫히고, 켜 둔 채 돌아오면 다시 열림). 서버·새 패키지 없음 (YIN을 직접 만듦).
 
 **MIDI**
 - 가져오면 원곡 패널(트랙 표)에 정보만. "피아노 / 기타 악보로 변환": 체크한 트랙(기본: 드럼 제외 전부)을
@@ -392,7 +401,7 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
      ~~튜토에서도 원곡~~ (끝남, 2026-12-04). 다음 후보: 소리 파일을 브라우저에 저장(IndexedDB), 연습용 재생 속도(원곡은 음높이 유지), 박 번호 대신 편집을 따라가는 맞춤.
 7. **마이크 단음 입력 (진행 중, 2026-12-07 사용자 결정 "마이크 단음만", 설계안 "진행")**: 녹음할 때 마이크로 노래·악기 한 음씩을 받아 바로 음표로.
    기획 `MIC_PLAN.md` (정한 것: 단음만, 서버·새 패키지 없이 브라우저 안에서 YIN, 길이는 실제 길이를 칸에 맞춤, 녹음 한 번 = 되돌리기 한 번, 안내 문구 없음).
-   1단계(계산 `src/lib/pitchDetect.js`, 만든 소리로 테스트) 끝. 다음 2단계(상태 줄 마이크 버튼, 음 표시, 녹음 연결, 가짜 마이크 화면 테스트).
-   실제 마이크·사람 목소리로는 아직 안 해 봄 (2단계에서).
+   1단계(계산 `src/lib/pitchDetect.js`, 만든 소리로 테스트), 2단계(상태 줄 마이크 버튼, 음 표시, 녹음 연결, 되돌리기 묶기, 가짜 마이크 화면 테스트 `mic.ui.test.cjs`) 끝.
+   실제 마이크·사람 목소리로는 아직 안 해 봄 (사용자가 이어폰으로 확인할 것). 3단계 후보: 원곡을 들으며 녹음, 지연 맞춤 조정, 녹음 아닐 때 한 음 부르면 커서에 넣고 전진.
 6. ~~컴퓨터 키보드 피아노 입력 켜고 끄기 (`Alt+K`)~~ (끝남, 2026-12-05. 위 "입력"의 "컴퓨터 키보드 입력 켜고 끄기", 테스트 `keyboard.test.cjs`).
    `Alt+←→`는 브라우저 뒤로/앞으로라 쓰지 않음.
