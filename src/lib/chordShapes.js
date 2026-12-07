@@ -40,7 +40,8 @@ const patternOf = (frets) => {
 };
 
 // 손가락 수: 가장 낮은 프렛에 여러 음이 있고 그 사이 줄이 모두 눌려 있으면 한 손가락(바레)
-const fingersOf = (frets) => {
+//   frets: { 줄 번호: 프렛 또는 null } (반주 만들기도 멜로디와 같이 잡을 수 있는지 볼 때 씀)
+export const fingersOf = (frets) => {
   const pressed = [1, 2, 3, 4, 5, 6].filter((s) => frets[s] != null && frets[s] > 0);
   if (pressed.length === 0) return 0;
   const minF = Math.min(...pressed.map((s) => frets[s]));

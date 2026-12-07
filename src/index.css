@@ -64,7 +64,7 @@
        .chord-panel-lists      아랫줄: .chord-list 열(.chord-roots 근음, .chord-qualities 종류, .chord-shapes 기타 모양).
                                .chord-item 고르는 줄 하나(끌어서 악보에 놓기도 됨), .chord-list-empty 검색에 맞는 종류 없음,
                                .chord-shape-item 모양 하나(.chord-shape-label "5번 줄 3프렛", .chord-shape-pattern 운지 x32010)
-       .chord-accomp-row       맨 아래 반주 줄 (피아노만): .chord-accomp-pattern 패턴 고르기, .chord-accomp-make 만들기,
+       .chord-accomp-row       맨 아래 반주 줄 (피아노·기타, 패턴 목록이 다름): .chord-accomp-pattern 패턴 고르기, .chord-accomp-make 만들기,
                                .chord-accomp-clear 지우기 (선택 구간이 있으면 그 구간, 없으면 곡 전체)
      .statusbar              아래쪽 상태 줄 + 건반
        .status-row             상태 줄

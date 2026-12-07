@@ -2,7 +2,7 @@
 //
 //   윗줄 (작게)  왼쪽: 지금 고른 코드 이름 / 검색칸 / 퀀타이즈 / "코드 표기만" 토글.  오른쪽: 지금 코드의 그림
 //   아랫줄       근음 열 / 종류 열 (기타는 모양 열이 더 붙음). 열마다 따로 스크롤
-//   맨 아래 줄   반주 (피아노만, ACCOMP_PLAN.md 5장): 패턴 고르기 / 만들기 / 지우기
+//   맨 아래 줄   반주 (ACCOMP_PLAN.md 5장, 기타는 12장): 패턴 고르기(피아노·기타 목록이 다름) / 만들기 / 지우기
 //   그림: 피아노는 작은 오선보, 기타는 지금 모양의 코드 그림(세로 지판을 4프렛만 잘라냄, 시작 프렛이 1이 아니면 "3fr")
 //   끌어서 악보에 놓기: 그림(지금 코드, 기타는 그 운지), 근음 열(그 근음 + 지금 종류), 종류 열(지금 근음 + 그 종류),
 //         모양 열(지금 코드 + 그 운지). 끄는 글자 = JSON { root, quality, bass?, frets? } (frets = 기타 줄별 프렛)
@@ -14,7 +14,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Renderer, Stave, StaveNote, Voice, Formatter, Accidental } from 'vexflow/bravura';
 import { ROOT_CHOICES, QUALITIES, NC, chordName, parseChordName, pitchClassOf, qualitiesMatching, chordStaffKeys } from '../lib/chords';
-import { ACCOMP_PATTERNS } from '../lib/accompany';
+import { patternsFor } from '../lib/accompany';
 
 export const CHORD_DRAG_TYPE = 'application/x-tab-chord';
 export const CHORD_PANEL_WIDTH = 280;
@@ -218,7 +218,7 @@ export default function ChordPanel({
           <span className="tool-label">반주</span>
           <select className="input-box chord-accomp-pattern" aria-label="반주 패턴" value={accomp.pattern}
             onChange={(e) => { accomp.onPattern(e.target.value); e.target.blur(); }}>
-            {ACCOMP_PATTERNS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            {patternsFor(isGuitar ? 'guitar' : 'piano').map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
           <button className="tool-button chord-accomp-make" disabled={!accomp.hasChords} onClick={accomp.onMake}
             title={accomp.hasChords ? `${accomp.rangeLabel}에 반주 만들기 (이전 반주는 바뀜)` : `${accomp.rangeLabel}에 코드 기호가 없음`}>만들기</button>

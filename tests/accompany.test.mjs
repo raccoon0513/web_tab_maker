@@ -1,5 +1,6 @@
 // 실행: npm test (tests/README.md 참고)
-// 반주 만들기 (ACCOMP_PLAN.md): 코드 시간표, 멜로디 읽기, 피아노 패턴 6개, 음 배치, 자동 고르기, 악보에 합치기·지우기, 버튼 상태, 알림
+// 반주 만들기 (ACCOMP_PLAN.md): 코드 시간표, 멜로디 읽기, 피아노 패턴 6개, 음 배치, 자동 고르기, 악보에 합치기·지우기, 버튼 상태, 알림,
+// 기타 패턴 4개(코드 모양, 멜로디 줄 아래·같은 손 자리, 자동 고르기, 합치기·지우기)
 import assert from 'node:assert/strict';
 import * as A from '../src/lib/accompany.js';
 import { staffEvents } from '../src/lib/notation.js';
@@ -233,6 +234,110 @@ const quarters = (pitches, start = 0) => pitches.map((p, k) => ({ time: start + 
   const song = [0, 1, 2, 3, 4].map(() => measure([ch(0, 'C')], quarters([72, 74, 76, 77])));
   const r = A.accompany(song, { bpm: 100 });
   assert.match(A.accompanySummary({ ...r, pattern: 'auto' }), /^반주 \d+음을 넣었습니다: 베이스 \+ 화음 \(자동: 4\/4·100 BPM·멜로디 보통\)$/);
+}
+
+// --- 기타 (3단계, ACCOMP_PLAN.md 12장) ---
+{
+  const TUNE = { 1: 64, 2: 59, 3: 55, 4: 50, 5: 45, 6: 40 };
+  const gplan = (score, opts) => A.planAccompaniment(score, { bpm: 100, instrument: 'guitar', ...opts });
+  // 시각마다 '줄:음높이' (굵은 줄부터)
+  const byString = (notes) => {
+    const out = {};
+    [...notes].sort((x, y) => x.abs - y.abs || y.string - x.string)
+      .forEach((n) => { out[n.abs] = (out[n.abs] ? `${out[n.abs]} ` : '') + `${n.string}:${n.pitch}`; });
+    return out;
+  };
+  const C = [measure([ch(0, 'C')])];
+  // 개방 C (x32010): 5번 C3, 4번 E3, 3번 G3, 2번 C4, 1번 E4. 두 번째 베이스는 5도(3번 줄 G)
+  const openC = '5:48 4:52 3:55 2:60 1:64';
+  assert.deepEqual(byString(gplan(C, { pattern: 'strum' }).notes), { 0: openC, 48: openC, 96: openC, 144: openC }, '스트럼: 박마다 모양 전체');
+  assert.deepEqual(byString(gplan(C, { pattern: 'fingerArp' }).notes),
+    { 0: '5:48', 24: '3:55', 48: '2:60', 72: '1:64', 96: '5:48', 120: '3:55', 144: '2:60', 168: '1:64' }, '아르페지오: 베이스 → 위 3줄');
+  assert.deepEqual(byString(gplan(C, { pattern: 'travis' }).notes),
+    { 0: '5:48 1:64', 24: '2:60', 48: '3:55', 72: '1:64', 96: '5:48', 120: '2:60', 144: '3:55', 168: '1:64' },
+    '트래비스: 엄지 5번 ↔ 3번, 사이에 2번·1번, 첫 박은 1번 줄을 같이');
+  assert.deepEqual(byString(gplan(C, { pattern: 'boomChick' }).notes),
+    { 0: '5:48', 48: '3:55 2:60 1:64', 96: '3:55', 144: '3:55 2:60 1:64' }, '붐-칙: 1박 베이스, 3박 두 번째 베이스, 2·4박 위 3줄');
+  const waltz = [measure([ch(0, 'G')], [], { num: 3, den: 4 })];
+  const w = byString(gplan(waltz, { pattern: 'boomChick' }).notes);
+  assert.deepEqual(Object.keys(w).map(Number), [0, 48, 96]);
+  assert.equal(w[0], '6:43', '개방 G 베이스');
+  assert.equal(w[48], w[96], '3/4 붐-칙-칙');
+
+  // 자동: 느림 아르페지오, 보통 트래비스, 빠름 스트럼, 3/4 붐-칙, 6/8 아르페지오, 바쁜 멜로디는 한 단계 단순
+  const gpick = (beats, bpm, timeSig = ts44) => gplan([measure([ch(0, 'C')], beats, timeSig)], { bpm }).groups[0].pattern;
+  const busy = [0, 24, 48, 72, 96, 120, 144, 168].map((t) => ({ time: t, duration: 24, notes: [{ pitch: 76, string: 1 }] }));
+  assert.equal(gpick([], 60), 'fingerArp');
+  assert.equal(gpick([], 100), 'travis');
+  assert.equal(gpick([], 140), 'strum');
+  assert.equal(gpick([], 100, { num: 3, den: 4 }), 'boomChick');
+  assert.equal(gpick([], 100, { num: 6, den: 8 }), 'fingerArp');
+  assert.equal(gpick(busy, 100), 'boomChick', '보통·바쁜 멜로디 → 붐-칙');
+  assert.equal(gpick(busy, 140), 'strum');
+  assert.equal(gplan(C, { pattern: 'alberti' }).groups[0].pattern, 'travis', '피아노 패턴 id는 기타에서 자동으로');
+
+  // 멜로디가 있으면: 멜로디 줄(1·2번)보다 굵은 줄에만, 멜로디보다 낮게, 같은 순간 멜로디와 같이 잡을 수 있게 (프렛 차이 3, 손가락 4)
+  const fretted = (s, f, time, duration = 48) => ({ time, duration, notes: [{ pitch: TUNE[s] + f, string: s }] });
+  const song = [
+    measure([ch(0, 'C')], [fretted(1, 3, 0), fretted(1, 5, 48), fretted(2, 5, 96), fretted(1, 8, 144)]),
+    measure([ch(0, 'A', 'm')], [fretted(1, 0, 0), fretted(2, 1, 48), fretted(1, 1, 96), fretted(1, 0, 144)]),
+    measure([ch(0, 'F')], [fretted(2, 6, 0, 96), fretted(1, 5, 96, 96)]),
+    measure([ch(0, 'G', '7')], [fretted(3, 4, 0, 192)]),
+  ];
+  const mel = A.melodyNotes(song);
+  ['strum', 'fingerArp', 'travis', 'boomChick'].forEach((pattern) => {
+    const notes = gplan(song, { pattern }).notes;
+    assert.ok(notes.length > 0, pattern);
+    notes.forEach((n) => {
+      const ringing = mel.filter((m) => m.start <= n.abs && n.abs < m.end);
+      const lowest = Math.max(...mel.filter((m) => m.start < n.abs + n.ticks && m.end > n.abs).map((m) => m.string));
+      assert.ok(n.string > lowest, `${pattern} ${n.abs}: ${n.string}번 줄은 멜로디 줄 아래`);
+      assert.ok(ringing.every((m) => n.pitch < m.pitch), `${pattern} ${n.abs}: 멜로디보다 낮게`);
+      assert.equal(n.pitch - TUNE[n.string] >= 0, true);
+    });
+    // 같은 순간 반주 + 울리는 멜로디의 누르는 프렛 차이 3 안
+    [...new Set(notes.map((n) => n.abs))].forEach((t) => {
+      const frets = [...notes.filter((n) => n.abs === t), ...mel.filter((m) => m.start <= t && t < m.end)]
+        .map((n) => n.pitch - TUNE[n.string]).filter((f) => f > 0);
+      assert.ok(frets.length === 0 || Math.max(...frets) - Math.min(...frets) <= 3, `${pattern} ${t}: 프렛 ${frets}`);
+    });
+  });
+  // 4마디: G7 동안 멜로디가 3번 줄 → 반주는 4~6번 줄만
+  assert.ok(gplan(song, { pattern: 'strum' }).notes.filter((n) => n.abs >= 576).every((n) => n.string >= 4));
+
+  // 합치기: 반주 음에 줄과 acc, 한 비트에 같은 줄 둘 없음, 멜로디 그대로, 지우면 원래 악보
+  const r = A.accompany(song, { bpm: 100, instrument: 'guitar' });
+  assert.ok(r.added > 0);
+  r.score.forEach((m) => m.beats.forEach((b) => {
+    const strings = b.notes.map((n) => n.string);
+    assert.equal(new Set(strings).size, strings.length, `${m.id}마디 ${b.time}: 같은 줄 둘`);
+    b.notes.filter((n) => n.acc).forEach((n) => assert.ok(n.string >= 1 && n.string <= 6));
+  }));
+  assert.deepEqual(A.melodyNotes(r.score), mel, '멜로디 음 그대로');
+  const back = A.clearAccompaniment(r.score);
+  assert.equal(back.removed, r.added);
+  assert.deepEqual(back.score, song, '지우면 반주를 넣기 전 악보');
+  // 다시 만들기: 이전 반주만 바뀜
+  const again = A.accompany(r.score, { bpm: 100, instrument: 'guitar', pattern: 'strum' });
+  assert.deepEqual(A.melodyNotes(again.score), mel);
+
+  // 슬래시 코드는 베이스음이 맨 아래 (C/E: 6번 줄 개방 E)
+  assert.equal(A.voiceGuitar({ root: 'C', quality: 'maj', bass: 'E' }).bass.pitch % 12, 4);
+  // 모든 근음·종류: 모양이 있으면 반주 음이 나오고, 줄은 서로 다르고, 누르는 프렛 차이 3 안
+  ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'].forEach((root) => {
+    ['maj', 'm', 'sus4', 'dim', 'aug', '7', 'M7', 'm7', 'm7b5', 'dim7', '9', '13'].forEach((quality) => {
+      const g = A.voiceGuitar({ root, quality });
+      assert.ok(g && g.notes.length >= 3, `${root}${quality}`);
+      assert.equal(new Set(g.notes.map((n) => n.string)).size, g.notes.length);
+      const frets = g.notes.map((n) => n.pitch - TUNE[n.string]).filter((f) => f > 0);
+      assert.ok(frets.length === 0 || Math.max(...frets) - Math.min(...frets) <= 3, `${root}${quality} ${frets}`);
+    });
+  });
+  // 멜로디가 베이스 줄까지 내려와 있으면(6번 줄) 넣을 자리가 없음
+  assert.equal(A.voiceGuitar({ root: 'C', quality: 'maj' }, { melody: [{ pitch: 41, string: 6 }] }), null);
+  // 알림
+  assert.match(A.accompanySummary({ ...gplan(C, {}), added: 36, pattern: 'auto' }), /^반주 36음을 넣었습니다: 트래비스 \(자동: /);
+  assert.deepEqual(A.patternsFor('guitar').map((p) => p.label), ['자동', '스트럼', '아르페지오', '트래비스', '붐-칙']);
 }
 
 // --- 속도: 200마디, 멜로디 8분음표 ---

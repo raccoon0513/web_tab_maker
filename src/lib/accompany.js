@@ -1,4 +1,6 @@
-// 반주 만들기 (ACCOMP_PLAN.md 1~4장): 코드 기호와 멜로디를 보고 피아노 왼손 반주 음을 만든다. 휴리스틱.
+// 반주 만들기 (ACCOMP_PLAN.md 1~4장, 기타는 12장): 코드 기호와 멜로디를 보고 반주 음을 만든다. 휴리스틱.
+//   피아노: 왼손 패턴 6개 (voiceChord로 음 배치)
+//   기타: 코드 모양 패턴 4개 (voiceGuitar: 모양 목록에서 멜로디 줄 아래, 멜로디와 같은 손 자리인 것)
 //
 // 넣는 것
 //   - 코드: 악보의 코드 기호. 한 코드는 다음 기호(또는 곡 끝)까지. N.C.와 첫 코드 앞은 반주 없음
@@ -15,6 +17,8 @@
 import { TPQ, getTimeSig, beatUnitTicks, buildMeasureStarts } from './scoreModel.js';
 import { flattenChords, qualityOf, pitchClassOf, NC } from './chords.js';
 import { flatten, layout } from './scoreEdit.js';
+import { STANDARD_TUNING } from './guitar.js';
+import { guitarShapes, shapeNotes, fingersOf } from './chordShapes.js';
 
 export const AUTO_PATTERN = 'auto';
 // 피아노 왼손 패턴 (ACCOMP_PLAN.md 2장)
@@ -27,8 +31,16 @@ export const ACCOMP_PATTERNS = [
   { id: 'arpeggio', label: '펼침화음' },       // 8분음표 근음-5도-옥타브-10도 (위로 펼쳤다 내려옴)
   { id: 'rootEighths', label: '8비트 근음' },  // 8분음표 근음 옥타브
 ];
-const PATTERN_IDS = new Set(ACCOMP_PATTERNS.map((p) => p.id));
-export const patternLabel = (id) => (ACCOMP_PATTERNS.find((p) => p.id === id) || { label: id }).label;
+// 기타 패턴 (ACCOMP_PLAN.md 2장 기타 표, 3단계). 음은 코드 모양(chordShapes.js)에서
+export const GUITAR_PATTERNS = [
+  { id: AUTO_PATTERN, label: '자동' },
+  { id: 'strum', label: '스트럼' },           // 박마다 코드 모양 전체
+  { id: 'fingerArp', label: '아르페지오' },   // 8분음표 베이스 → 위 줄로 올라갔다 내려옴
+  { id: 'travis', label: '트래비스' },        // 엄지가 박마다 베이스 두 줄을 번갈아, 사이 8분음표에 위 줄
+  { id: 'boomChick', label: '붐-칙' },        // 1·3박 베이스, 2·4박 위 3줄 (3/4는 붐-칙-칙)
+];
+export const patternsFor = (instrument) => (instrument === 'guitar' ? GUITAR_PATTERNS : ACCOMP_PATTERNS);
+export const patternLabel = (id) => ([...ACCOMP_PATTERNS, ...GUITAR_PATTERNS].find((p) => p.id === id) || { label: id }).label;
 
 const EIGHTH = TPQ / 2;
 // 음역 (ACCOMP_PLAN.md 4장)
@@ -71,10 +83,10 @@ export const chordSpans = (score) => {
 
 // --- 멜로디 ---
 
-// 악보에 이미 있는 음 (뮤트와 전에 만든 반주 음은 뺌): [{ start, end, pitch }]
+// 악보에 이미 있는 음 (뮤트와 전에 만든 반주 음은 뺌): [{ start, end, pitch, string? }] (string은 기타 줄이 있는 음만)
 export const melodyNotes = (score) => flatten(score).flatMap(({ abs, beat }) => beat.notes
   .filter((n) => !n.mute && !n.acc && typeof n.pitch === 'number')
-  .map((n) => ({ start: abs, end: abs + (n.sustain || beat.duration), pitch: n.pitch })));
+  .map((n) => ({ start: abs, end: abs + (n.sustain || beat.duration), pitch: n.pitch, ...(n.string != null ? { string: n.string } : {}) })));
 
 // 마디마다 그 마디에 걸친 멜로디 음 (찾기를 빠르게)
 const bucketByMeasure = (notes, starts) => {
@@ -137,17 +149,30 @@ const ACTIVITY_LABEL = { none: '없음', sparse: '느긋함', normal: '보통', 
 // 멜로디가 바쁘면 한 단계 단순하게: 펼침·알베르티 → 베이스 + 화음 → 박마다 → 블록
 const SIMPLER = { arpeggio: 'bassChord', alberti: 'bassChord', bassChord: 'beats', beats: 'block', block: 'block', rootEighths: 'rootEighths' };
 
-// { ts, bpm, activity: { level, full } } → { id, reason }
-export const choosePattern = ({ ts, bpm, activity }) => {
+// 기타도 같은 순서 (ACCOMP_PLAN.md 3장 괄호 안): 아르페지오·트래비스 → 붐-칙 → 스트럼
+const GUITAR_SIMPLER = { fingerArp: 'boomChick', travis: 'boomChick', boomChick: 'strum', strum: 'strum' };
+
+// { ts, bpm, activity: { level, full }, instrument } → { id, reason }
+export const choosePattern = ({ ts, bpm, activity, instrument = 'piano' }) => {
   const { level, full } = activity;
+  const guitar = instrument === 'guitar';
   let id;
-  if (full) id = 'rootEighths';                                 // 멜로디 쪽에 화음이 이미 있으면 근음만
-  else if (ts.num === 3 && ts.den === 4) id = 'bassChord';      // 왈츠 (쿵-짝-짝)
-  else if (isCompound(ts)) id = 'arpeggio';                     // 6/8: 8분음표 여섯 개 펼침
-  else if (bpm <= SLOW_BPM) id = 'arpeggio';
-  else if (bpm <= FAST_BPM) id = level === 'none' || level === 'sparse' ? 'alberti' : 'bassChord';
-  else id = 'beats';
-  if (level === 'busy' && !full) id = SIMPLER[id];
+  if (guitar) {
+    if (full) id = 'boomChick';                                 // 멜로디 쪽에 화음이 이미 있으면 가볍게
+    else if (ts.num === 3 && ts.den === 4) id = 'boomChick';    // 붐-칙-칙
+    else if (isCompound(ts) || bpm <= SLOW_BPM) id = 'fingerArp';
+    else if (bpm <= FAST_BPM) id = 'travis';
+    else id = 'strum';
+    if (level === 'busy' && !full) id = GUITAR_SIMPLER[id];
+  } else {
+    if (full) id = 'rootEighths';                               // 멜로디 쪽에 화음이 이미 있으면 근음만
+    else if (ts.num === 3 && ts.den === 4) id = 'bassChord';    // 왈츠 (쿵-짝-짝)
+    else if (isCompound(ts)) id = 'arpeggio';                   // 6/8: 8분음표 여섯 개 펼침
+    else if (bpm <= SLOW_BPM) id = 'arpeggio';
+    else if (bpm <= FAST_BPM) id = level === 'none' || level === 'sparse' ? 'alberti' : 'bassChord';
+    else id = 'beats';
+    if (level === 'busy' && !full) id = SIMPLER[id];
+  }
   const reason = `${ts.num}/${ts.den}·${Math.round(bpm)} BPM·멜로디 ${ACTIVITY_LABEL[level]}${full ? '(화음 있음)' : ''}`;
   return { id, reason };
 };
@@ -353,12 +378,155 @@ const partEvents = (pattern, { a, b, ms, ts }, v) => {
   });
 };
 
+// --- 기타 (ACCOMP_PLAN.md 2장 기타 표, 12장) ---
+//
+// 코드 모양(guitarShapes)의 음을 쓴다. 멜로디가 있으면 멜로디가 쓰는 가장 굵은 줄보다 굵은 줄에만, 그 마디 조각의 멜로디보다 낮게.
+// 모양 고르기: 기본 모양(목록 맨 앞, 보통 개방 코드)을 먼저, 멜로디 때문에 잃는 음·손이 안 닿는 멜로디 음·손 이동이 적은 것.
+// 맞는 모양이 없으면 베이스 + 화음 음 둘까지. 칸마다 그 순간 울리는 멜로디와 같이 잡을 수 있는지(누르는 프렛 차이 3 안,
+// 손가락 4개) 다시 보고, 안 되면 위 음부터 뺌. "기타용으로 정리"는 줄이 정해진 음을 그대로 두므로 여기서 직접 따짐.
+
+const TUNING = STANDARD_TUNING;
+const HAND = 3;          // 누르는 프렛끼리 최대 차이
+const MAX_FINGERS = 4;
+const FALLBACK_FRET = 12; // 맞는 모양이 없을 때 베이스·화음 음을 찾는 프렛 끝
+const fretOn = (n) => n.pitch - TUNING[n.string];
+
+// 누르는 프렛끼리 차이가 손 폭 안인지 (개방현은 셈에서 뺌)
+const reachable = (frets) => {
+  const pressed = frets.filter((f) => f > 0);
+  return pressed.length === 0 || Math.max(...pressed) - Math.min(...pressed) <= HAND;
+};
+const centerOf = (notes) => {
+  const pressed = notes.map(fretOn).filter((f) => f > 0);
+  return pressed.length ? pressed.reduce((a, f) => a + f, 0) / pressed.length : 0;
+};
+
+// 맞는 모양이 없을 때(모양의 베이스 줄까지 멜로디가 내려와 있거나 베이스가 멜로디보다 높음):
+// 베이스(6·5·4번 줄 중 멜로디 줄 아래, 가장 낮은 음) + 중요한 화음 음 둘까지 (베이스 줄 바로 위 줄부터, 손 폭 안)
+const fallbackGuitar = (chord, { lowest, cap }) => {
+  const bassPc = chord.bass ? pitchClassOf(chord.bass) : pitchClassOf(chord.root);
+  const ok = (pitch) => cap === null || pitch < cap;
+  let bass = null;
+  [6, 5, 4].filter((s) => s > lowest).forEach((s) => {
+    for (let f = 0; f <= FALLBACK_FRET; f += 1) {
+      const pitch = TUNING[s] + f;
+      if (mod12(pitch) !== bassPc || !ok(pitch)) continue;
+      if (!bass || pitch < bass.pitch) bass = { pitch, string: s };
+      break;
+    }
+  });
+  if (!bass) return null;
+  const notes = [bass];
+  chordTones(chord).filter((t) => t.pc !== bassPc).forEach((t) => {
+    if (notes.length >= 3) return;
+    for (let s = bass.string - 1; s > lowest; s -= 1) {
+      if (notes.some((n) => n.string === s)) continue;
+      let found = null;
+      for (let f = 0; f <= FALLBACK_FRET && !found; f += 1) {
+        const pitch = TUNING[s] + f;
+        if (mod12(pitch) === t.pc && ok(pitch) && reachable([f, ...notes.map(fretOn)])) found = { pitch, string: s };
+      }
+      if (found) { notes.push(found); return; }
+    }
+  });
+  return { notes, bassString: bass.string };
+};
+
+// 코드 하나(마디 안 한 조각)의 기타 반주 음
+//   melody: 그 동안의 멜로디 음 [{ pitch, string? }], cap: 반주 음은 이보다 낮게 (없으면 null), prev: 앞 배치 (손 이동을 적게)
+// 반환 { notes: [{ pitch, string }] 굵은 줄부터, bass, alt(엄지가 번갈아 치는 두 번째 베이스, 없으면 null), upper: [나머지, 낮은 음부터], center }
+//   또는 null (멜로디가 베이스 줄까지 내려와 있는 등 넣을 자리가 없음)
+export const voiceGuitar = (chord, { melody = [], cap = null, prev = null } = {}) => {
+  const shapes = guitarShapes(chord);
+  if (shapes.length === 0) return null;
+  const placed = melody.filter((n) => n.string != null);
+  const lowest = placed.length ? Math.max(...placed.map((n) => n.string)) : 0;   // 멜로디가 쓰는 가장 굵은 줄
+  let best = null;
+  shapes.forEach((sh, order) => {
+    const all = shapeNotes(sh);
+    const kept = all.filter((n) => n.string > lowest && (cap === null || n.pitch < cap));
+    if (!kept.some((n) => n.string === sh.bassString)) return;
+    // 멜로디 음 하나하나가 이 모양과 같이 잡히는지 (멜로디는 차례로 움직이므로 한 음씩 봄. 그 순간의 검사는 칸마다 다시)
+    const frets = kept.map(fretOn);
+    const misses = placed.filter((m) => !reachable([...frets, fretOn(m)])).length;
+    const center = centerOf(kept);
+    // 멜로디 때문에 잃은 음, 손이 안 닿는 멜로디 음이 적을수록, 목록 앞쪽(기본 모양, 보통 개방 코드)일수록,
+    // 앞 코드에서 손이 덜 움직일수록 좋음
+    const cost = (all.length - kept.length) * 2 - kept.length + misses * 3 + order * 1.5
+      + (prev ? Math.abs(center - prev.center) * 0.5 : 0);
+    if (!best || cost < best.cost) best = { cost, notes: kept, bassString: sh.bassString };
+  });
+  if (!best) best = fallbackGuitar(chord, { lowest, cap });
+  if (!best) return null;
+  const notes = [...best.notes].sort((a, b) => b.string - a.string);
+  const bass = notes.find((n) => n.string === best.bassString);
+  // 두 번째 베이스: 베이스 바로 위 두 줄 중 5도가 있는 줄, 없으면 바로 위 줄 (G: 6번 G ↔ 4번 D, C: 5번 C ↔ 3번 G)
+  const fifth = chordTones(chord).find((t) => t.deg === 5);
+  const near = notes.filter((n) => n.string === bass.string - 1 || n.string === bass.string - 2);
+  const alt = (fifth && near.find((n) => mod12(n.pitch) === fifth.pc)) || near.find((n) => n.string === bass.string - 1) || null;
+  const upper = notes.filter((n) => n !== bass && n !== alt);
+  return { notes, bass, alt, upper, center: centerOf(notes) };
+};
+
+// 마디 하나에 걸친 코드 조각 [a, b)의 기타 반주: [{ abs, notes: [{ pitch, string }], ticks }]
+const guitarEvents = (pattern, { a, b, ms, ts }, g) => {
+  const beat = beatOf(ts);
+  // 위 3줄: 베이스를 뺀 음 중 가는 줄 셋 (붐-칙의 칙, 아르페지오). 두 번째 베이스 줄이어도 넣음
+  const top3 = g.notes.filter((n) => n !== g.bass).slice(-3);
+  const chick = top3.length ? top3 : [g.bass];
+  const second = g.alt || g.bass;
+  const unit = { block: Infinity, strum: beat, boomChick: beat }[pattern] ?? EIGHTH;
+  const pos = positions(a, b, ms, unit);
+  const groupLen = isCompound(ts) || (ts.num === 3 && ts.den === 4) ? 6 : 4;
+  const arp = [g.bass, ...top3];
+  const cycle = arpCycle(arp.length, groupLen);
+  const beatsInBar = Math.round((ts.num * TPQ * 4) / ts.den / beat);
+  // 사이 8분음표: 둘째 줄 → 맨 위 줄 번갈아 (첫 박에 맨 위 줄을 집으므로 둘째 줄부터)
+  const fingers = g.upper.length ? [g.upper.at(-2) || g.upper.at(-1), g.upper.at(-1)] : [second];
+  let off = 0;
+  return pos.map((t, i) => {
+    const ticks = (pos[i + 1] ?? b) - t;
+    const k = Math.floor((t - ms) / beat);   // 마디 안 몇째 박
+    const onBeat = (t - ms) % beat === 0;
+    let notes;
+    switch (pattern) {
+      case 'block':
+      case 'strum':
+        notes = g.notes;
+        break;
+      case 'boomChick': {
+        // 붐: 첫 박(코드가 바뀐 자리도)과 짝수 박자의 홀수째 박. 두 번째 붐부터는 두 번째 베이스
+        const boom = i === 0 || (k % 2 === 0 && beatsInBar % 2 === 0);
+        notes = boom ? [i === 0 || k === 0 ? g.bass : second] : chick;
+        break;
+      }
+      case 'travis':
+        if (onBeat || i === 0) {
+          const thumb = i === 0 || k % 2 === 0 ? g.bass : second;
+          // 마디(또는 코드) 첫 박은 맨 위 줄을 같이 집음
+          notes = (i === 0 || k === 0) && g.upper.length ? [thumb, g.upper.at(-1)] : [thumb];
+        } else {
+          notes = [fingers[off % fingers.length]];
+          off += 1;
+        }
+        break;
+      case 'fingerArp':
+        notes = [arp[cycle[i % groupLen]]];
+        break;
+      default:
+        notes = [g.bass];
+    }
+    return { abs: t, notes, ticks };
+  });
+};
+
 // --- 전체 ---
 
-// 반주 음 계획. opts: { bpm, pattern: 'auto' | 패턴 id, start, end (절대 tick, 기본 곡 전체) }
-// 반환 { notes: [{ abs, pitch, ticks }], groups: [{ fromMeasure, toMeasure, pattern, reason }] } (마디 번호는 0부터)
-export const planAccompaniment = (score, { bpm = 120, pattern = AUTO_PATTERN, start = 0, end = Infinity } = {}) => {
-  const want = PATTERN_IDS.has(pattern) ? pattern : AUTO_PATTERN;
+// 반주 음 계획. opts: { bpm, pattern: 'auto' | 패턴 id, start, end (절대 tick, 기본 곡 전체), instrument: 'piano' | 'guitar' }
+// 반환 { notes: [{ abs, pitch, ticks, string? }], groups: [{ fromMeasure, toMeasure, pattern, reason }] } (마디 번호는 0부터)
+export const planAccompaniment = (score, { bpm = 120, pattern = AUTO_PATTERN, start = 0, end = Infinity, instrument = 'piano' } = {}) => {
+  const guitar = instrument === 'guitar';
+  const want = patternsFor(instrument).some((p) => p.id === pattern) ? pattern : AUTO_PATTERN;
   const starts = buildMeasureStarts(score);
   const melody = melodyNotes(score);
   const { buckets, measureOf } = bucketByMeasure(melody, starts);
@@ -378,7 +546,7 @@ export const planAccompaniment = (score, { bpm = 120, pattern = AUTO_PATTERN, st
       const notes = buckets.slice(first, last + 1).flat();
       const activity = melodyActivity([...new Set(notes)], gs, ge, last - first + 1);
       const choice = want === AUTO_PATTERN
-        ? choosePattern({ ts: getTimeSig(score[first]), bpm, activity })
+        ? choosePattern({ ts: getTimeSig(score[first]), bpm, activity, instrument })
         : { id: want, reason: '직접 고름' };
       groupCache.set(g, { fromMeasure: first, toMeasure: last, pattern: choice.id, reason: choice.reason, used: false });
     }
@@ -387,17 +555,49 @@ export const planAccompaniment = (score, { bpm = 120, pattern = AUTO_PATTERN, st
 
   const out = [];
   let prev = null;
+  let prevGuitar = null;
   chordSpans(score).forEach((span) => {
     const s = Math.max(span.start, from);
     const e = Math.min(span.end, to);
     if (e <= s) return;
+    // 1박 이하로 짧은 코드는 그 코드만 블록 (패턴을 중간에 자르지 않음)
+    const short = span.end - span.start <= beatOf(getTimeSig(score[measureOf(span.start)]));
+    if (guitar) {
+      // 기타: 마디 조각마다 그 동안의 멜로디로 모양을 고름 (멜로디가 움직이면 손 자리도 따라감)
+      for (let mi = measureOf(s); mi < score.length && starts[mi] < e; mi += 1) {
+        const a = Math.max(s, starts[mi]);
+        const b = Math.min(e, starts[mi + 1]);
+        if (b <= a) continue;
+        const group = groupChoice(mi);
+        const during = buckets[mi].filter((n) => n.start < b && n.end > a);
+        const g = voiceGuitar(span.chord, { melody: during, cap: lowestTop(during, a, b), prev: prevGuitar });
+        if (!g) continue;
+        prevGuitar = g;
+        group.used = true;
+        guitarEvents(short ? 'block' : group.pattern, { a, b, ms: starts[mi], ts: getTimeSig(score[mi]) }, g).forEach((ev) => {
+          const ringing = buckets[mi].filter((n) => n.start <= ev.abs && ev.abs < n.end);
+          const busy = new Set(ringing.filter((n) => n.string != null).map((n) => n.string));
+          const taken = new Set(ringing.filter((n) => n.start === ev.abs).map((n) => n.pitch));
+          // 멜로디가 울리는 줄, 같은 순간 같은 높이는 빼고, 멜로디와 같이 잡을 수 없으면 위 음부터 뺌 (베이스는 남김)
+          const notes = ev.notes.filter((n) => !busy.has(n.string) && !taken.has(n.pitch));
+          const held = ringing.filter((n) => n.string != null);
+          const playable = (list) => {
+            const frets = { 1: null, 2: null, 3: null, 4: null, 5: null, 6: null };
+            [...list, ...held].forEach((n) => { frets[n.string] = fretOn(n); });
+            return reachable(Object.values(frets).filter((f) => f != null)) && fingersOf(frets) <= MAX_FINGERS;
+          };
+          while (notes.length > 1 && !playable(notes)) notes.splice(notes.indexOf(notes.reduce((hi, n) => (n.pitch > hi.pitch ? n : hi))), 1);
+          if (!playable(notes)) return;
+          notes.forEach((n) => out.push({ abs: ev.abs, pitch: n.pitch, string: n.string, ticks: ev.ticks }));
+        });
+      }
+      return;
+    }
     const near = [...new Set(buckets.slice(measureOf(s), measureOf(e - 1) + 1).flat())];
     const low = lowestTop(near, s, e);
     const v = voiceChord(span.chord, { ceiling: low === null ? UPPER_HIGH : low - MELODY_GAP, prev });
     if (!v) return;
     prev = v;
-    // 1박 이하로 짧은 코드는 그 코드만 블록 (패턴을 중간에 자르지 않음)
-    const short = span.end - span.start <= beatOf(getTimeSig(score[measureOf(span.start)]));
     for (let mi = measureOf(s); mi < score.length && starts[mi] < e; mi += 1) {
       const a = Math.max(s, starts[mi]);
       const b = Math.min(e, starts[mi + 1]);
@@ -478,12 +678,12 @@ const settle = (items, start, end) => {
 };
 
 // 반주 음을 악보에 합침 → { score, added }. [start, end)에서 시작하는 이전 반주 음(acc)은 먼저 지움 (멜로디는 안 건드림).
-//   같은 순간의 기존 비트에 더하고(같은 높이가 이미 있으면 뺌), 없으면 새 비트. 비트 길이는 settle
+//   같은 순간의 기존 비트에 더하고(같은 높이가 이미 있으면 뺌, 기타는 같은 줄에 음이 있어도 뺌), 없으면 새 비트. 비트 길이는 settle
 export const applyAccompaniment = (score, notes, { start = 0, end = Infinity } = {}) => {
   const { items } = stripAccompaniment(score, start, end);
   const byAbs = new Map(items.map((it) => [it.abs, it]));
   let added = 0;
-  notes.forEach(({ abs, pitch, ticks }) => {
+  notes.forEach(({ abs, pitch, ticks, string }) => {
     let target = byAbs.get(abs);
     if (!target) {
       target = { abs, beat: { time: 0, duration: ticks, notes: [] }, parts: [] };
@@ -491,8 +691,8 @@ export const applyAccompaniment = (score, notes, { start = 0, end = Infinity } =
       items.push(target);
     }
     if (!target.parts) target.parts = partsOf(target.beat);
-    if (target.parts.some((p) => !p.note.mute && p.note.pitch === pitch)) return;
-    target.parts.push({ note: { pitch, acc: true }, len: ticks });
+    if (target.parts.some((p) => (!p.note.mute && p.note.pitch === pitch) || (string != null && p.note.string === string))) return;
+    target.parts.push({ note: string != null ? { pitch, string, acc: true } : { pitch, acc: true }, len: ticks });
     added += 1;
   });
   return { score: layout(score, settle(items, start, end)), added };

@@ -1,6 +1,7 @@
 // 실행: npm test (tests/README.md 참고)
 // 반주 만들기 2단계 (ACCOMP_PLAN.md 5장): 코드 창 맨 아래 반주 줄. 패턴 고르기(브라우저에 기억), 만들기, 지우기,
-// 범위(선택 구간 / 곡 전체), 되돌리기 한 번, 다시 만들면 이전 반주만 바뀜, 코드 없음 → 꺼짐, 기타 → 줄 없음
+// 범위(선택 구간 / 곡 전체), 되돌리기 한 번, 다시 만들면 이전 반주만 바뀜, 코드 없음 → 꺼짐,
+// 기타(3단계): 기타 패턴 목록, 줄 있는 반주 음이 멜로디 줄 아래, 패턴은 악기마다 따로 기억
 const { BASE_URL, output } = require('./support/env.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
@@ -132,9 +133,44 @@ const assert = require('assert');
   assert.equal(await disabled('.chord-accomp-make'), true);
   assert.equal(await title('.chord-accomp-make'), '곡 전체에 코드 기호가 없음');
 
-  // --- 기타 악보에는 반주 줄이 없음 (기타 반주는 3단계) ---
-  await open({ version: 4, bpm: 100, instrument: 'guitar', measures: song.map(x => ({ ...x, beats: [] })) });
-  assert.equal(await page.locator(row).count(), 0, 'guitar: no row');
+  // --- 기타 (3단계): 기타 패턴 목록, 코드 모양 음(줄 있음), 멜로디 줄 아래, 패턴은 피아노와 따로 기억 ---
+  // 멜로디: 1번 줄 (E4 = 개방, G4 = 3프렛 ...). 반주는 2번 줄보다 굵은 줄에
+  const gMelody = (frets) => frets.map((f, k) => ({ time: k * 48, duration: 48, notes: [{ pitch: 64 + f, string: 1 }] }));
+  const gSong = song.map((x, i) => ({ ...x, beats: i < 4 ? gMelody([0, 3, 0, 1]) : [] }));
+  errs.length = 0;
+  await open({ version: 4, bpm: 100, measures: gSong }, { tabEditorView: 'both', tabEditorNotation: JSON.stringify({ grand: false, split: 60 }) });
+  const gOriginal = await beatsOf();
+  assert.equal(await page.locator(row).count(), 1, 'guitar: row shown');
+  assert.deepEqual(await page.locator('.chord-accomp-pattern option').allTextContents(), ['자동', '스트럼', '아르페지오', '트래비스', '붐-칙']);
+  assert.equal(await page.inputValue('.chord-accomp-pattern'), 'auto');
+  await make();
+  const gst = await status();
+  assert.ok(/^반주 \d+음을 넣었습니다: 트래비스 \(자동/.test(gst), gst);
+  const gBeats = await beatsOf();
+  gBeats.forEach((bs, mi) => bs.forEach(x => {
+    const strings = x.notes.map(n => n.string);
+    assert.equal(new Set(strings).size, strings.length, `${mi + 1}마디 ${x.time}: 같은 줄 둘`);
+    x.notes.filter(n => n.acc).forEach(n => {
+      assert.ok(n.string >= 1 && n.string <= 6, `acc string ${n.string}`);
+      if (mi < 4) assert.ok(n.string >= 2 && n.pitch < 64, `${mi + 1}마디: 멜로디(1번 줄) 아래 ${n.string}:${n.pitch}`);
+    });
+  }));
+  assert.ok(gBeats.slice(4).every(bs => bs.some(x => x.notes.some(n => n.acc && n.string === 1))), '멜로디 없는 마디는 1번 줄도 씀');
+  assert.deepEqual(melodyOf(gBeats), melodyOf(gOriginal), 'guitar melody untouched');
+  assert.deepEqual(errs, [], 'no drawing error');
+  // 패턴은 악기마다 따로 기억
+  await page.selectOption('.chord-accomp-pattern', 'strum');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tabEditorAccompPatternGuitar')), 'strum');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tabEditorAccompPattern')), 'auto', 'piano pattern separate');
+  await make();
+  assert.ok(/^반주 \d+음을 넣었습니다: 스트럼$/.test(await status()), await status());
+  assert.deepEqual((await accTimes()).slice(4), [[0, 48, 96, 144], [0, 48, 96, 144], [0, 48, 96, 144], [0, 48, 96, 144]], 'strum on every beat');
+  // 되돌리기 두 번 = 넣기 전, 지우기 = 넣기 전
+  await page.click('body', { position: { x: 5, y: 5 } });
+  await key('Control+z'); await key('Control+z');
+  assert.deepEqual(await beatsOf(), gOriginal, 'undo twice');
+  await make(); await clear();
+  assert.deepEqual(await beatsOf(), gOriginal, 'clear = original');
 
   // --- 마디를 넘는 멜로디(붙임줄)의 뒤 조각에 반주가 더해져도 화면이 멈추지 않음 ---
   // 실제 보컬 곡에서 화면 전체가 하얗게 멈췄던 모양: 아래 오선 멜로디 A3가 1 → 2마디로 이어지고 2마디 첫 박에 반주가 들어감
@@ -156,11 +192,15 @@ const assert = require('assert');
   assert.deepEqual(errs, [], 'no drawing error after reload');
   assert.equal(await page.locator('.score-measure').count(), 2);
 
-  // --- 스크린샷: 자동 반주를 넣은 큰보표 + 코드 창 ---
+  // --- 스크린샷: 자동 반주를 넣은 큰보표 + 코드 창, 기타(둘 다 보기) ---
   for (const theme of ['light', 'dark']) {
     await open({ version: 4, bpm: 100, instrument: 'piano', measures: song }, { tabEditorTheme: theme });
     await make();
     await page.screenshot({ path: output(`accomp_${theme}.png`) });
+    await open({ version: 4, bpm: 100, measures: gSong },
+      { tabEditorTheme: theme, tabEditorView: 'both', tabEditorNotation: JSON.stringify({ grand: false, split: 60 }) });
+    await make();
+    await page.screenshot({ path: output(`accomp_guitar_${theme}.png`) });
   }
 
   console.log(errs.join('\n') || 'accompaniment UI tests passed'); await b.close();
