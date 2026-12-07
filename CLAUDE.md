@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 49개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 50개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -45,8 +45,8 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/stringPlacement.js` | 줄 자동 배치 `assignStrings`: 곡 전체를 보고 손 폭·손 이동·울리는 줄을 따짐. 편곡 모드(`arrange`)는 음을 빼거나 베이스를 옥타브 올릴 수 있음 |
 | `src/lib/guitarArrange.js` | 기타 편곡 1단계 `arrangeForGuitar`: 음역 맞추기(`foldRange`) + 손에 맞추기(편곡 모드 배치). 원곡 → 기타 변환과 "기타용으로 정리" 버튼이 씀 |
 | `src/lib/guitarReduce.js` | 기타 편곡 2단계 `reduceForGuitar`: 원곡을 멜로디 + 베이스 + 화음으로 덜어냄 (솔로 편곡). 기타 변환 옵션 목록·기본값·검사, 편집기 악보 → 원곡 모양 `scoreToSource`도 여기 |
-| `src/components/ChordPanel.jsx` | 코드 모드 오른쪽 창: 지금 코드 이름, 검색칸, 퀀타이즈, "코드 표기만" 토글, 그림(피아노 작은 오선보, 기타 코드 그림 `ChordBox`), 근음·종류·모양(기타) 열. 그림과 목록을 끌어서 악보에 놓기 |
-| `src/lib/accompany.js` | 반주 만들기 (`ACCOMP_PLAN.md`): 코드 시간표, 멜로디 읽기, 피아노 왼손 패턴 6개, 음 배치(`voiceChord`), 자동 고르기(`choosePattern`), 악보에 합치기(`applyAccompaniment`, `acc` 표시) |
+| `src/components/ChordPanel.jsx` | 코드 모드 오른쪽 창: 지금 코드 이름, 검색칸, 퀀타이즈, "코드 표기만" 토글, 그림(피아노 작은 오선보, 기타 코드 그림 `ChordBox`), 근음·종류·모양(기타) 열. 그림과 목록을 끌어서 악보에 놓기. 맨 아래 반주 줄(피아노만) |
+| `src/lib/accompany.js` | 반주 만들기 (`ACCOMP_PLAN.md`): 코드 시간표, 멜로디 읽기, 피아노 왼손 패턴 6개, 음 배치(`voiceChord`), 자동 고르기(`choosePattern`), 악보에 합치기(`applyAccompaniment`, `acc` 표시)·지우기(`clearAccompaniment`), 반주 줄 버튼 상태(`accompanyScope`)·알림(`accompanySummary`) |
 | `src/lib/chordShapes.js` | 기타 코드 모양 계산 `guitarShapes`: 개방 코드, 6·5·4번 줄 근음 모양(손 폭 4프렛), 모양 → 음 `shapeNotes`, 악보 운지 → 모양 `shapeFromNotes`·`shapeFromFrets` |
 | `src/components/GuitarSwitchDialog.jsx` | 피아노 → 기타로 바꿀 때 묻는 창 (그대로 / 칠 수 있게 / 솔로 편곡) |
 | `src/lib/scoreNotes.js` | 악보 → 음 목록(시작·끝 tick, 채널) `scoreToNoteEvents`. MIDI 내보내기와 솔로 편곡이 같이 씀 (MIDI 라이브러리를 부르지 않게 따로 둠) |
@@ -70,7 +70,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 Measure = { id, timeSig: { num, den }, beats: [Beat], chords?: [Chord] }
 Chord   = { time, root, quality, bass? }                // 코드 기호 (음과 따로 있는 코드 줄)
 Beat    = { time, duration, notes: [Note], tieId? }      // 같은 순간에 치는 음 묶음
-Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
+Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: true }
 ```
 
 - 시간은 정수 **tick**, 4분음표 = 48 (`TPQ`). 8분 24, 16분 12, 4/4 한 마디 192.
@@ -81,6 +81,8 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 - `tieId`: 같은 값의 비트들이 붙임줄로 한 음 (마디를 넘는 음).
 - `from`: 기타 편곡이 옥타브를 옮긴 음의 원래 높이. 화면에서 보라색(`--moved`). 선택 모드에서 그 음의 높이를 직접 바꾸면 지움
   (줄만 바꾸는 Ctrl+↑↓는 높이가 같으면 그대로). 복사·붙여넣기, 저장, MIDI 내보내기에는 영향 없음 (MIDI에는 안 들어감).
+- `acc: true`: 반주 만들기가 넣은 음 (`ACCOMP_PLAN.md`). 다시 만들기·지우기는 이 음만 바꿈. 큰보표에서 아래 오선. 소리·MIDI는 보통 음과 같음.
+  손으로 높이를 바꿔도 남음 (편집 코드가 음의 다른 표시를 그대로 둠). 새로 친 음에는 없음.
 - `instrument`가 없으면 기타. `source`는 MIDI 원곡(악보와 따로 보관하는 참고용).
   줄 정보 트랙(`hasStrings`)이면 원곡 음에도 `string`, `mute`가 있음.
 - `source.sync`(있을 때만): 원곡 같이 재생의 맞춤 정보 `{ audioName, bpm, beatTimes: [초], offset }` (audioSync.js).
@@ -93,7 +95,7 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
   `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션),
   `tabEditorOriginalMix`(원곡 같이 재생의 원곡·악보 소리 볼륨), `tabEditorPianoKeys`(컴퓨터 키보드 피아노 입력 켬/끔),
-  `tabEditorChordQuantize`(코드 퀀타이즈 칸, 기본 마디), `tabEditorChordSymbolOnly`("코드 표기만", 기본 켬), `tabEditorChordFollow`("코드 같이", 기본 켬).
+  `tabEditorChordQuantize`(코드 퀀타이즈 칸, 기본 마디), `tabEditorChordSymbolOnly`("코드 표기만", 기본 켬), `tabEditorChordFollow`("코드 같이", 기본 켬), `tabEditorAccompPattern`(반주 패턴, 기본 자동).
 
 ## 지금까지 정한 것 (기능별)
 
@@ -258,6 +260,16 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
   - 이름이 긴 기호가 짧은 칸에 있으면 마디를 시간 비율만큼 넓히고(`chordMinWidth`: 기호마다 다음 기호까지의 시간 몫 × 폭 ≥ 글자 폭),
     그래도 모자라면 그릴 때 앞 기호 글자 끝 뒤로 밈.
 
+**반주 만들기** (2026-12-05 ~ 12-07, 기획 `ACCOMP_PLAN.md`, 0~2단계 끝. 피아노만)
+- 코드 창 맨 아래 반주 줄(`.chord-accomp-row`): 패턴 드롭다운(자동 / 블록 / 박마다 화음 / 베이스 + 화음 / 알베르티 / 펼침화음 / 8비트 근음,
+  브라우저에 기억) + 만들기 + 지우기. 범위는 선택 구간이 있으면 그 구간(음 시작이 구간 안), 없으면 곡 전체 (버튼 title에 적음).
+- 만들기 = 범위 안의 이전 반주 음(`acc`)을 지우고 새로 넣음. 이미 있는 음은 모두 멜로디로 보고 그대로 둠. 지우기 = 반주 음만.
+  둘 다 되돌리기 한 번. 재생 중이면 먼저 멈춤. 선택 구간은 그대로 남음.
+- 버튼이 꺼지는 때: 만들기 = 범위에 걸친 코드 기호가 없음(N.C.만, 첫 코드 앞), 지우기 = 범위에 반주 음이 없음. 기타 악보에는 줄이 없음(3단계에서 기타 패턴).
+- 자동은 4마디 묶음(곡 처음부터)마다 박자·BPM·멜로디 바쁜 정도로 고름. 알림 예: "반주 68음을 넣었습니다 (자동): 1~4마디 알베르티, 5~8마디 베이스 + 화음".
+- 음 배치·패턴 규칙은 기획 2~4장, 10장. 합칠 때 비트(열)는 다음 비트 시작에서 자르고 더 긴 음은 sustain (11장), 지우면 넣기 전 악보로.
+- 반주 음을 다른 색으로 칠하지 않음 (사용자 결정, 이번엔).
+
 **원곡 같이 재생** (2026-12-03, 1단계. 사용자가 고른 추천안)
 - 원곡 패널 셋째 줄 "원곡 소리"(`.source-audio`, `OriginalAudioRow`): **원곡 소리 열기**로 소리 파일(mp3 등)과 맞춤 정보(.json)를 한 번에 고름
   (하나씩도 됨). 맞춤 정보는 노래 → MIDI 변환 도구(`web_tab_server`의 `tab-extract --sync-json`, tab_song_box의 `midi/`에 MIDI와 같이 있음)가 만듦.
@@ -352,8 +364,8 @@ Note    = { pitch, string?, sustain?, from? }  또는  { string, mute: true }
    지금은 그 도구가 만든 `.mid`를 "MIDI 가져오기"로 연다. 자세한 것은 그 저장소의 CLAUDE.md.
 6. **반주 만들기 (진행 중, 2026-12-05 사용자 결정 "1 반주법부터")**: 코드와 멜로디(없으면 코드만)를 보고 휴리스틱으로 반주를 더함.
    기획 `ACCOMP_PLAN.md` (정한 것: 버튼은 코드 모드 창 안, 피아노 먼저, 이미 있는 음은 모두 멜로디, 큰보표 따로 그리기를 0단계로).
-   0단계(큰보표 오선마다 자기 길이), 1단계(계산 `src/lib/accompany.js`, 구현하며 바꾼 것은 기획 10장)는 끝남.
-   다음은 2단계(코드 모드 창 맨 아래 "반주" 줄: 패턴 고르기 + 만들기, 선택 구간 또는 곡 전체, 되돌리기 한 번).
+   0단계(큰보표 오선마다 자기 길이), 1단계(계산 `src/lib/accompany.js`, 기획 10장), 2단계(코드 창 반주 줄, 기획 11장)는 끝남.
+   다음은 3단계(기타: 모양 기반 패턴, 기획 2장 기타 표와 7장).
    그 뒤 갈래 후보(사용자): 코드 리하모니제이션, 서버에서 곡의 코드 추출.
    - ~~원곡 같이 재생 1단계~~ (끝남, 2026-12-03. 위 "원곡 같이 재생", 테스트 `audioSync.test.mjs`, `sync.ui.test.cjs`).
      실제 곡(tab_song_box의 음원 + MIDI + .json)으로 귀로 확인은 아직 안 함.

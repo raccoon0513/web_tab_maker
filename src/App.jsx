@@ -44,6 +44,7 @@ import {
   recognizeChord, defaultNoteName,
 } from './lib/chords';
 import { guitarShapes, shapeNotes, sameShapeNotes, shapeFromNotes, shapeFromFrets } from './lib/chordShapes';
+import { accompany, clearAccompaniment, accompanyScope, accompanySummary, ACCOMP_PATTERNS, AUTO_PATTERN } from './lib/accompany';
 import ChordPanel, { CHORD_PANEL_WIDTH, CHORD_DRAG_TYPE } from './components/ChordPanel';
 
 // --- 상수 모음 ---
@@ -153,6 +154,15 @@ const loadChordQuantize = () => {
     if (CHORD_QUANTIZE.some(q => q.id === saved)) return saved;
   } catch { /* 저장된 값 없음 */ }
   return DEFAULT_CHORD_QUANTIZE;
+};
+// 반주 만들기 (ACCOMP_PLAN.md 5장): 코드 창 반주 줄에서 고른 패턴. 브라우저에 기억
+const ACCOMP_PATTERN_STORAGE_KEY = 'tabEditorAccompPattern';
+const loadAccompPattern = () => {
+  try {
+    const saved = localStorage.getItem(ACCOMP_PATTERN_STORAGE_KEY);
+    if (ACCOMP_PATTERNS.some(p => p.id === saved)) return saved;
+  } catch { /* 저장된 값 없음 */ }
+  return AUTO_PATTERN;
 };
 
 const loadEq = () => {
@@ -518,6 +528,8 @@ export default function TabEditor() {
   useEffect(() => { try { localStorage.setItem(CHORD_SYMBOL_ONLY_STORAGE_KEY, chordSymbolOnly ? '1' : '0'); } catch { /* 저장 불가 환경 */ } }, [chordSymbolOnly]);
   const [chordFollow, setChordFollow] = useState(() => { try { return localStorage.getItem(CHORD_FOLLOW_STORAGE_KEY) !== '0'; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem(CHORD_FOLLOW_STORAGE_KEY, chordFollow ? '1' : '0'); } catch { /* 저장 불가 환경 */ } }, [chordFollow]);
+  const [accompPattern, setAccompPattern] = useState(loadAccompPattern);
+  useEffect(() => { try { localStorage.setItem(ACCOMP_PATTERN_STORAGE_KEY, accompPattern); } catch { /* 저장 불가 환경 */ } }, [accompPattern]);
   const [rangeEdge, setRangeEdge] = useState(0);
   const [durIdx, setDurIdx] = useState(2); 
   const [isDotted, setIsDotted] = useState(false);
@@ -2591,6 +2603,27 @@ export default function TabEditor() {
     }
   };
 
+  // --- 반주 만들기 (ACCOMP_PLAN.md 5장): 코드 창 반주 줄, 피아노만 (기타는 3단계) ---
+  // 범위는 선택 구간이 있으면 그 구간, 없으면 곡 전체. 만들기·지우기 한 번이 되돌리기 한 번 (악보를 한 번에 바꿈)
+  const accompScope = useMemo(
+    () => (editorMode === 'CHORD' && !isTutorialView && isPiano ? accompanyScope(score, inputRange || {}) : null),
+    [editorMode, isTutorialView, isPiano, score, inputRange],
+  );
+  const makeAccompaniment = () => {
+    if (playbackState !== 'STOPPED') handleStop();
+    const result = accompany(score, { bpm: bpm > 0 ? bpm : DEFAULT_BPM, pattern: accompPattern, ...(inputRange || {}) });
+    if (result.added === 0) { showStatus('넣을 반주 음이 없습니다.', true); return; }
+    setScore(result.score);
+    showStatus(accompanySummary({ ...result, pattern: accompPattern }));
+  };
+  const removeAccompaniment = () => {
+    if (playbackState !== 'STOPPED') handleStop();
+    const result = clearAccompaniment(score, inputRange || {});
+    if (result.removed === 0) { showStatus('지울 반주 음이 없습니다.', true); return; }
+    setScore(result.score);
+    showStatus(`반주 ${result.removed}음을 지웠습니다.`);
+  };
+
   const handleKeyDown = useCallback((e) => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
 
@@ -3134,7 +3167,11 @@ export default function TabEditor() {
             })),
             onChange: setChordQuantize,
           }}
-          shapes={panelShapes} shape={panelShapes ? pickedShape(chordSel, panelShapes) : null} onPickShape={pickShape} />
+          shapes={panelShapes} shape={panelShapes ? pickedShape(chordSel, panelShapes) : null} onPickShape={pickShape}
+          accomp={accompScope && {
+            pattern: accompPattern, onPattern: setAccompPattern, onMake: makeAccompaniment, onClear: removeAccompaniment,
+            rangeLabel: inputRange ? '선택 구간' : '곡 전체', hasChords: accompScope.hasChords, accNotes: accompScope.accNotes,
+          }} />
       )}
       </div>
 

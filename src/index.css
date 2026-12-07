@@ -64,6 +64,8 @@
        .chord-panel-lists      아랫줄: .chord-list 열(.chord-roots 근음, .chord-qualities 종류, .chord-shapes 기타 모양).
                                .chord-item 고르는 줄 하나(끌어서 악보에 놓기도 됨), .chord-list-empty 검색에 맞는 종류 없음,
                                .chord-shape-item 모양 하나(.chord-shape-label "5번 줄 3프렛", .chord-shape-pattern 운지 x32010)
+       .chord-accomp-row       맨 아래 반주 줄 (피아노만): .chord-accomp-pattern 패턴 고르기, .chord-accomp-make 만들기,
+                               .chord-accomp-clear 지우기 (선택 구간이 있으면 그 구간, 없으면 곡 전체)
      .statusbar              아래쪽 상태 줄 + 건반
        .status-row             상태 줄
          .status-cell            칸 하나 (.length-cell = 입력 길이 버튼 칸, .range-cell = 선택 구간 길이,
@@ -358,6 +360,19 @@ body {
 }
 .chord-picture-staff svg { display: block; }
 .chord-panel-lists { flex: 1; min-height: 0; display: flex; }
+/* 맨 아래 반주 줄: 패턴 고르기가 남는 너비를 씀 */
+.chord-accomp-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+.chord-accomp-row .tool-label { white-space: nowrap; }
+.chord-accomp-pattern { flex: 1; min-width: 0; }
+.chord-accomp-row .tool-button { border-color: var(--line); white-space: nowrap; }
 .chord-list {
   flex: 1;
   min-width: 0;

@@ -425,51 +425,121 @@ export const planAccompaniment = (score, { bpm = 120, pattern = AUTO_PATTERN, st
   return { notes: out, groups };
 };
 
-// 반주 음을 악보에 합침. [start, end)에서 시작하는 이전 반주 음(acc)은 먼저 지움 (멜로디는 안 건드림).
-//   같은 순간의 기존 비트와 합칠 때 비트 길이는 그 순간 음들 중 가장 짧은 것, 더 긴 음은 sustain (오선마다 자기 길이로 그려짐)
-export const applyAccompaniment = (score, notes, { start = 0, end = Infinity } = {}) => {
-  const items = flatten(score)
-    .map(({ abs, beat }) => {
-      if (abs < start || abs >= end || !beat.notes.some((n) => n.acc)) return { abs, beat };
-      return { abs, beat: { ...beat, notes: beat.notes.filter((n) => !n.acc) }, emptied: true };
-    })
-    .filter((it) => !it.emptied || it.beat.notes.length > 0)
-    .map(({ abs, beat }) => ({ abs, beat }));
-  const byAbs = new Map();
-  notes.forEach((n) => {
-    if (!byAbs.has(n.abs)) byAbs.set(n.abs, []);
-    byAbs.get(n.abs).push(n);
-  });
-  byAbs.forEach((incoming, abs) => {
-    let target = items.find((it) => it.abs === abs);
-    if (!target) {
-      target = { abs, beat: { time: 0, duration: Math.min(...incoming.map((n) => n.ticks)), notes: [] } };
-      items.push(target);
+// --- 악보에 합치기 ---
+//
+// 한 비트(열)는 두 오선을 합친 리듬이다: 비트 길이는 다음 비트 시작을 넘지 않고, 그보다 긴 음은 sustain으로 자기 길이를 든다.
+// 반주를 넣거나 빼면 열이 생기고 없어지므로, 바뀐 곳 둘레의 비트 길이를 다시 맞춘다 (settle).
+
+const partsOf = (beat) => beat.notes.map((note) => ({ note, len: note.sustain || beat.duration }));
+
+// [start, end)에서 시작하는 비트에서 반주 음(acc)을 뺌. 반주만 있던 비트는 없어지고, 남은 음은 자기 길이를 들고 감 (parts)
+const stripAccompaniment = (score, start, end) => {
+  let removed = 0;
+  const items = [];
+  flatten(score).forEach(({ abs, beat }) => {
+    if (abs < start || abs >= end || !beat.notes.some((n) => n.acc)) {
+      items.push({ abs, beat });
+      return;
     }
-    const old = target.beat;
-    const own = [
-      ...old.notes.map((n) => ({ note: { ...n }, len: n.sustain || old.duration })),
-      ...incoming
-        .filter((n) => !old.notes.some((x) => !x.mute && x.pitch === n.pitch))
-        .map((n) => ({ note: { pitch: n.pitch, acc: true }, len: n.ticks })),
-    ];
-    const duration = Math.min(...own.map((o) => o.len));
-    target.beat = {
-      ...old,
-      duration,
-      notes: own.map(({ note, len }) => {
-        const n = { ...note };
-        delete n.sustain;
-        if (len > duration) n.sustain = len;
-        return n;
-      }),
+    const parts = partsOf(beat).filter((p) => !p.note.acc);
+    removed += beat.notes.length - parts.length;
+    if (parts.length > 0) items.push({ abs, beat, parts });
+  });
+  return { items, removed };
+};
+
+// 비트 길이 맞추기. 바뀐 비트(parts가 있음)와 [start, end) 둘레의 비트는 음들 중 가장 짧은 길이,
+// 나머지는 원래 길이. 어느 쪽이든 다음 비트 시작에서 자름 (엇박 멜로디 앞에 반주 비트가 생겨도 겹치지 않게).
+//   반주를 넣을 때 짧아진 멜로디 비트는 반주를 빼면 원래 길이로 돌아감
+const settle = (items, start, end) => {
+  const sorted = [...items].sort((x, y) => x.abs - y.abs);
+  return sorted.map((it, i) => {
+    const next = sorted[i + 1];
+    const gap = next ? next.abs - it.abs : Infinity;
+    const near = (it.abs >= start && it.abs < end) || (it.abs < start && next && next.abs >= start);
+    const parts = it.parts || partsOf(it.beat);
+    const base = (it.parts || near) && parts.length > 0 ? Math.min(...parts.map((p) => p.len)) : it.beat.duration;
+    const duration = Math.min(base, gap);
+    if (!it.parts && duration === it.beat.duration) return { abs: it.abs, beat: it.beat };
+    return {
+      abs: it.abs,
+      beat: {
+        ...it.beat,
+        duration,
+        notes: parts.map(({ note, len }) => {
+          const n = { ...note };
+          delete n.sustain;
+          if (len > duration) n.sustain = len;
+          return n;
+        }),
+      },
     };
   });
-  return layout(score, items.sort((x, y) => x.abs - y.abs));
+};
+
+// 반주 음을 악보에 합침 → { score, added }. [start, end)에서 시작하는 이전 반주 음(acc)은 먼저 지움 (멜로디는 안 건드림).
+//   같은 순간의 기존 비트에 더하고(같은 높이가 이미 있으면 뺌), 없으면 새 비트. 비트 길이는 settle
+export const applyAccompaniment = (score, notes, { start = 0, end = Infinity } = {}) => {
+  const { items } = stripAccompaniment(score, start, end);
+  const byAbs = new Map(items.map((it) => [it.abs, it]));
+  let added = 0;
+  notes.forEach(({ abs, pitch, ticks }) => {
+    let target = byAbs.get(abs);
+    if (!target) {
+      target = { abs, beat: { time: 0, duration: ticks, notes: [] }, parts: [] };
+      byAbs.set(abs, target);
+      items.push(target);
+    }
+    if (!target.parts) target.parts = partsOf(target.beat);
+    if (target.parts.some((p) => !p.note.mute && p.note.pitch === pitch)) return;
+    target.parts.push({ note: { pitch, acc: true }, len: ticks });
+    added += 1;
+  });
+  return { score: layout(score, settle(items, start, end)), added };
+};
+
+// [start, end)에서 시작하는 반주 음만 지움 → { score, removed }. 멜로디 비트는 반주를 넣기 전 길이로
+export const clearAccompaniment = (score, { start = 0, end = Infinity } = {}) => {
+  const { items, removed } = stripAccompaniment(score, start, end);
+  if (removed === 0) return { score, removed };
+  return { score: layout(score, settle(items, start, end)), removed };
 };
 
 // 계획 + 합치기: { score, added, groups }
 export const accompany = (score, opts = {}) => {
   const { notes, groups } = planAccompaniment(score, opts);
-  return { score: applyAccompaniment(score, notes, opts), added: notes.length, groups };
+  const { score: out, added } = applyAccompaniment(score, notes, opts);
+  return { score: out, added, groups };
+};
+
+// 반주 줄의 버튼 상태: [start, end)에 걸친 코드가 있는지, 그 안에서 시작하는 반주 음 수
+export const accompanyScope = (score, { start = 0, end = Infinity } = {}) => ({
+  hasChords: chordSpans(score).some((s) => s.start < end && s.end > start),
+  accNotes: flatten(score).reduce((sum, { abs, beat }) => (abs >= start && abs < end ? sum + beat.notes.filter((n) => n.acc).length : sum), 0),
+});
+
+// 상태 줄 알림. 자동이면 묶음을 이웃한 같은 패턴끼리 합쳐 "1~4마디 알베르티, 5~8마디 베이스 + 화음",
+// 3갈래가 넘으면 패턴별 마디 수. 패턴이 하나면 그 이유(이유가 다 같을 때)
+export const accompanySummary = ({ added, groups, pattern }) => {
+  const head = `반주 ${added}음을 넣었습니다`;
+  if (pattern !== AUTO_PATTERN || groups.length === 0) return `${head}: ${patternLabel(groups[0]?.pattern || pattern)}`;
+  const runs = [];
+  groups.forEach((g) => {
+    const last = runs.at(-1);
+    if (last && last.pattern === g.pattern && last.toMeasure + 1 === g.fromMeasure) {
+      last.toMeasure = g.toMeasure;
+      last.reasons.add(g.reason);
+    } else {
+      runs.push({ ...g, reasons: new Set([g.reason]) });
+    }
+  });
+  if (runs.length === 1) {
+    const [r] = runs;
+    return `${head}: ${patternLabel(r.pattern)} (자동${r.reasons.size === 1 ? `: ${r.reason}` : ''})`;
+  }
+  const span = (r) => (r.fromMeasure === r.toMeasure ? `${r.fromMeasure + 1}마디` : `${r.fromMeasure + 1}~${r.toMeasure + 1}마디`);
+  if (runs.length <= 3) return `${head} (자동): ${runs.map((r) => `${span(r)} ${patternLabel(r.pattern)}`).join(', ')}`;
+  const count = new Map();
+  runs.forEach((r) => count.set(r.pattern, (count.get(r.pattern) || 0) + r.toMeasure - r.fromMeasure + 1));
+  return `${head} (자동): ${[...count].map(([p, n]) => `${patternLabel(p)} ${n}마디`).join(', ')}`;
 };

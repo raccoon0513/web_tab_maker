@@ -1,5 +1,5 @@
 // 실행: npm test (tests/README.md 참고)
-// 반주 만들기 1단계 (ACCOMP_PLAN.md): 코드 시간표, 멜로디 읽기, 피아노 패턴 6개, 음 배치, 자동 고르기, 악보에 합치기
+// 반주 만들기 (ACCOMP_PLAN.md): 코드 시간표, 멜로디 읽기, 피아노 패턴 6개, 음 배치, 자동 고르기, 악보에 합치기·지우기, 버튼 상태, 알림
 import assert from 'node:assert/strict';
 import * as A from '../src/lib/accompany.js';
 import { staffEvents } from '../src/lib/notation.js';
@@ -171,6 +171,68 @@ const quarters = (pitches, start = 0) => pitches.map((p, k) => ({ time: start + 
   const partly = A.accompany(first, { pattern: 'beats', start: 192, end: 384 }).score;
   assert.deepEqual(partly[0].beats.map((b) => b.time), [0], '1마디 블록은 그대로');
   assert.equal(partly[1].beats.length, 4, '2마디만 박마다로');
+}
+
+// --- 엇박 멜로디: 비트가 겹치지 않음, 멜로디 길이 그대로, 지우면 원래 악보 ---
+{
+  const MEASURE = 192;
+  const noOverlap = (sc, label) => sc.forEach((m, mi) => m.beats.forEach((b, i) => {
+    const next = m.beats[i + 1];
+    assert.ok(b.time + b.duration <= (next ? next.time : MEASURE), `${label}: ${mi}마디 ${b.time} 비트가 다음과 겹침`);
+  }));
+  // 8분 늦게 들어오는 2분음표, 3박 반부터 점4분음표가 다음 마디 점4분음표로 붙임줄, 마지막 8분 엇박
+  const score = [
+    measure([ch(0, 'C')], [{ time: 24, duration: 96, notes: [{ pitch: 72 }] }, { time: 120, duration: 72, tieId: 't1', notes: [{ pitch: 76 }] }]),
+    measure([ch(0, 'G', '7')], [{ time: 0, duration: 72, tieId: 't1', notes: [{ pitch: 76 }] }, { time: 168, duration: 24, notes: [{ pitch: 71 }] }]),
+  ];
+  A.ACCOMP_PATTERNS.forEach(({ id }) => {
+    const r = A.accompany(score, { bpm: 100, pattern: id });
+    noOverlap(r.score, id);
+    assert.deepEqual(A.melodyNotes(r.score), A.melodyNotes(score), `${id}: 멜로디 음의 시작·길이 그대로`);
+    const back = A.clearAccompaniment(r.score);
+    assert.equal(back.removed, r.added, `${id}: 넣은 만큼 지움`);
+    assert.deepEqual(back.score, score, `${id}: 지우면 반주를 넣기 전 악보`);
+  });
+  // 구간만 지우기: 2마디 반주만 사라지고 1마디는 그대로
+  const made = A.accompany(score, { bpm: 100, pattern: 'bassChord' }).score;
+  const part = A.clearAccompaniment(made, { start: 192, end: 384 });
+  assert.deepEqual(part.score[0], made[0]);
+  assert.deepEqual(part.score[1], score[1]);
+  noOverlap(part.score, '구간 지우기');
+  // 지울 반주가 없으면 그대로
+  const none = A.clearAccompaniment(score);
+  assert.equal(none.removed, 0);
+  assert.equal(none.score, score);
+}
+
+// --- 반주 줄 버튼 상태 ---
+{
+  const score = [measure([]), measure([ch(0, 'C')])];
+  assert.deepEqual(A.accompanyScope(score), { hasChords: true, accNotes: 0 });
+  assert.equal(A.accompanyScope(score, { start: 0, end: 192 }).hasChords, false, '첫 코드 앞');
+  assert.equal(A.accompanyScope(score, { start: 96, end: 240 }).hasChords, true, '코드에 걸침');
+  assert.equal(A.accompanyScope([measure([ch(0, 'NC', 'NC')])]).hasChords, false, 'N.C.만');
+  const made = A.accompany(score, { pattern: 'block' }).score;
+  assert.equal(A.accompanyScope(made).accNotes, 4);
+  assert.equal(A.accompanyScope(made, { start: 0, end: 192 }).accNotes, 0);
+}
+
+// --- 알림 문구 ---
+{
+  const g = (from, to, pattern, reason = '4/4·100 BPM·멜로디 없음') => ({ fromMeasure: from, toMeasure: to, pattern, reason });
+  assert.equal(A.accompanySummary({ added: 8, groups: [g(0, 0, 'block', '직접 고름')], pattern: 'block' }), '반주 8음을 넣었습니다: 블록');
+  assert.equal(A.accompanySummary({ added: 32, groups: [g(0, 3, 'alberti')], pattern: 'auto' }),
+    '반주 32음을 넣었습니다: 알베르티 (자동: 4/4·100 BPM·멜로디 없음)');
+  assert.equal(A.accompanySummary({ added: 64, groups: [g(0, 3, 'alberti'), g(4, 7, 'alberti', '4/4·100 BPM·멜로디 느긋함')], pattern: 'auto' }),
+    '반주 64음을 넣었습니다: 알베르티 (자동)', '같은 패턴은 합치고, 이유가 다르면 이유는 뺌');
+  assert.equal(A.accompanySummary({ added: 40, groups: [g(0, 3, 'alberti'), g(4, 4, 'bassChord')], pattern: 'auto' }),
+    '반주 40음을 넣었습니다 (자동): 1~4마디 알베르티, 5마디 베이스 + 화음');
+  assert.equal(A.accompanySummary({ added: 99, groups: [g(0, 3, 'alberti'), g(4, 7, 'bassChord'), g(8, 11, 'alberti'), g(12, 13, 'beats')], pattern: 'auto' }),
+    '반주 99음을 넣었습니다 (자동): 알베르티 8마디, 베이스 + 화음 4마디, 박마다 화음 2마디', '3갈래가 넘으면 패턴별 마디 수');
+  // 실제 계획에서 나온 묶음으로
+  const song = [0, 1, 2, 3, 4].map(() => measure([ch(0, 'C')], quarters([72, 74, 76, 77])));
+  const r = A.accompany(song, { bpm: 100 });
+  assert.match(A.accompanySummary({ ...r, pattern: 'auto' }), /^반주 \d+음을 넣었습니다: 베이스 \+ 화음 \(자동: 4\/4·100 BPM·멜로디 보통\)$/);
 }
 
 // --- 속도: 200마디, 멜로디 8분음표 ---
