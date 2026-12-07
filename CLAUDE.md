@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 53개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 54개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -63,6 +63,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/pitchDetect.js` | 마이크 단음 입력 계산 (`MIC_PLAN.md`): 표본 줄이기(`createResampler`), 음 높이 찾기(`yin`), 프레임 흐름(`createPitchStream`), 음 나누기(`createNoteTracker`, `detectNotes`), 악보 칸 맞추기(`snapNote`), 녹음 중 하나씩 넣기(`createNotePlacer`: 같은 칸이면 더 길게 낸 음) |
 | `src/lib/micInput.js` | 마이크 열기와 표본 받기 `startMicInput` (AudioWorklet, 오디오 시계로 시각 맞춤) → pitchDetect.js. 소리 크기 막대 길이 `levelOfRms` |
 | `src/components/MicMeter.jsx` | 상태 줄 마이크 표시 (소리 크기 막대 + 지금 들리는 음 이름) |
+| `src/components/RecordLatencyDialog.jsx` | 녹음 지연 맞추기 창 (슬라이더 + 숫자 칸, 값 범위는 audio.js `clampRecordLatency`) |
 | `src/components/Icons.jsx` | 툴바 아이콘 |
 | `tests/` | 테스트와 실행 스크립트. 자세한 것은 `tests/README.md` |
 
@@ -98,7 +99,7 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
   `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션),
   `tabEditorOriginalMix`(원곡 같이 재생의 원곡·악보 소리 볼륨), `tabEditorPianoKeys`(컴퓨터 키보드 피아노 입력 켬/끔),
-  `tabEditorChordQuantize`(코드 퀀타이즈 칸, 기본 마디), `tabEditorChordSymbolOnly`("코드 표기만", 기본 켬), `tabEditorChordFollow`("코드 같이", 기본 켬), `tabEditorAccompPattern`(피아노 반주 패턴, 기본 자동), `tabEditorAccompPatternGuitar`(기타 반주 패턴, 기본 자동).
+  `tabEditorChordQuantize`(코드 퀀타이즈 칸, 기본 마디), `tabEditorChordSymbolOnly`("코드 표기만", 기본 켬), `tabEditorChordFollow`("코드 같이", 기본 켬), `tabEditorAccompPattern`(피아노 반주 패턴, 기본 자동), `tabEditorAccompPatternGuitar`(기타 반주 패턴, 기본 자동), `tabEditorRecordLatency`(녹음 지연 맞춤 초, 기본 0).
 
 ## 지금까지 정한 것 (기능별)
 
@@ -191,6 +192,8 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
   카운트인 중 음은 버림, 같은 칸에 두 음이면 더 길게 낸 음, 악기 범위 밖은 버림(알림에 수), 합치기는 붙여넣기 규칙(기타는 빈 줄 중 가장 낮은 프렛).
   녹음을 멈추면 "마이크로 음 N개를 넣었습니다". 녹음이 아닐 때는 음 이름만 보이고 넣지 않음 (사용자 결정: 실시간 녹음만 지원).
   원곡 같이 재생이 켜져 있으면 녹음도 원곡 박을 따라감 (아래 "원곡 같이 재생").
+- **녹음 지연 맞춤** (2026-12-07, `MIC_PLAN.md` 4단계, 사용자 결정 "손으로, 버튼 → 창"): 마이크 칸의 "녹음 지연 0.00초" 버튼 → 창(슬라이더 ±0.5초 + 숫자 칸, 0으로, 닫기).
+  +면 녹음한 음(건반·마이크)을 그만큼 앞으로 당김. 브라우저가 알려 주는 지연 위에 더함. 녹음 시작 때 값을 씀. 브라우저에 기억. 창이 열린 동안 편집 키는 막힘(`isLatencyOpen`).
   브라우저 잡음 제거·에코 제거·자동 음량은 끄고 받아서 이어폰이 필요 (스피커의 메트로놈·악보 소리도 음으로 잡힘).
   마이크는 입력 모드 악보 화면에서만 열림 (선택·TAB 입력·코드 모드, 튜토에서는 닫히고, 켜 둔 채 돌아오면 다시 열림). 서버·새 패키지 없음 (YIN을 직접 만듦).
 
@@ -405,6 +408,6 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
    기획 `MIC_PLAN.md` (정한 것: 단음만, 서버·새 패키지 없이 브라우저 안에서 YIN, 길이는 실제 길이를 칸에 맞춤, 녹음 한 번 = 되돌리기 한 번, 안내 문구 없음).
    1단계(계산 `src/lib/pitchDetect.js`, 만든 소리로 테스트), 2단계(상태 줄 마이크 버튼, 음 표시, 녹음 연결, 되돌리기 묶기, 가짜 마이크 화면 테스트 `mic.ui.test.cjs`),
    3단계(원곡을 들으며 녹음, `recsync.ui.test.cjs`) 끝. 사용자 결정(2026-12-07): 실시간 녹음만 지원 (녹음 아닐 때 한 음씩 넣기는 안 함).
-   다음 4단계: 지연 맞춤 (손으로 / 자동, 사용자와 정할 것). 실제 마이크·사람 목소리로는 아직 안 해 봄 (사용자가 이어폰으로 확인할 것).
+   4단계(녹음 지연 맞춤, 버튼 → 창, `latency.ui.test.cjs`) 끝. 실제 마이크·사람 목소리로는 아직 안 해 봄 (사용자가 이어폰으로 확인할 것).
 6. ~~컴퓨터 키보드 피아노 입력 켜고 끄기 (`Alt+K`)~~ (끝남, 2026-12-05. 위 "입력"의 "컴퓨터 키보드 입력 켜고 끄기", 테스트 `keyboard.test.cjs`).
    `Alt+←→`는 브라우저 뒤로/앞으로라 쓰지 않음.

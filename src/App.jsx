@@ -16,12 +16,14 @@ import { clearRange, deleteRange, beatSpanAt, nextBeatAfter, tieStartAt, copyRan
 import { createNotePlacer } from './lib/pitchDetect';
 import { startMicInput } from './lib/micInput';
 import MicMeter from './components/MicMeter';
+import RecordLatencyDialog from './components/RecordLatencyDialog';
 import {
   getAudioCtx, getOutputLatency, resumeAudioCtx, createBus, stopBus,
   playTone, playPercussiveMute, playMetronomeClick, releaseVoice,
   setToneMode, TONE_BASIC, TONE_PLUCK, setPluckBrightness, DEFAULT_PLUCK_BRIGHTNESS,
   setEq, DEFAULT_EQ, EQ_MIN_DB, EQ_MAX_DB,
   decodeAudioFile, playOriginal, fadeOutOriginal, setOriginalVolume, setBusScoreVolume,
+  clampRecordLatency,
 } from './lib/audio';
 import { parseSyncJson, syncOfSource, makeTimeMap, clampOffset, MAX_SYNC_OFFSET, SYNC_OFFSET_STEP } from './lib/audioSync';
 import {
@@ -217,6 +219,7 @@ const PIANO_MAP = {
 // 입력 옥타브: 아랫줄(Z) 첫 키가 C 몇인지. PIANO_MAP은 C3 기준
 const OCTAVE_STORAGE_KEY = 'tabEditorOctave';
 const PIANO_KEYS_STORAGE_KEY = 'tabEditorPianoKeys'; // 컴퓨터 키보드 피아노 입력 켬/끔 ('1' / '0')
+const RECORD_LATENCY_STORAGE_KEY = 'tabEditorRecordLatency'; // 녹음 지연 맞춤 (초, 기기마다 달라서 악보가 아니라 브라우저에)
 const TAB_ADVANCE_STORAGE_KEY = 'tabEditorTabAdvance';
 const GUITAR_CONVERT_STORAGE_KEY = 'tabEditorGuitarConvert';
 const TWO_DIGIT_MS = 800; // TAB 입력: 이 시간 안에 두 번째 숫자를 치면 두 자리 프렛 (1 → 2 = 12)
@@ -251,7 +254,7 @@ const micLatencyOf = (mic) => getOutputLatency() + (mic ? mic.inputLatency : 0);
 // 녹음 중 마이크 음을 악보 칸에 맞추는 것 (pitchDetect.js createNotePlacer). 처음 마이크 음이 올 때 만듦
 const placerOf = (take, mic) => {
   if (!take.placer) {
-    take.placer = createNotePlacer({ tickAt: take.tickAt, originAbs: take.originAbs, step: take.step, latencySec: micLatencyOf(mic) });
+    take.placer = createNotePlacer({ tickAt: take.tickAt, originAbs: take.originAbs, step: take.step, latencySec: micLatencyOf(mic) + take.extraLatency });
   }
   return take.placer;
 };
@@ -1572,7 +1575,18 @@ export default function TabEditor() {
     micListenersRef.current.add(fn);
     return () => micListenersRef.current.delete(fn);
   }, []);
-  const recordTakeRef = useRef(null);     // 녹음 중: { id, tickAt(오디오 초 → 악보 tick), originAbs, step, isPiano, placer, added, skipped }
+  const recordTakeRef = useRef(null);     // 녹음 중: { id, tickAt(오디오 초 → 악보 tick), originAbs, step, isPiano, extraLatency, placer, added, skipped }
+
+  // 녹음 지연 맞춤 (MIC_PLAN.md 4단계): 상태 줄 "녹음 지연" 버튼 → 창(RecordLatencyDialog). 녹음을 시작할 때의 값을 그 녹음에 씀
+  const [recordLatency, setRecordLatency] = useState(() => { try { return clampRecordLatency(localStorage.getItem(RECORD_LATENCY_STORAGE_KEY) ?? 0); } catch { return 0; } });
+  useEffect(() => { try { localStorage.setItem(RECORD_LATENCY_STORAGE_KEY, String(recordLatency)); } catch { /* 저장 불가 환경 */ } }, [recordLatency]);
+  const [isLatencyOpen, setIsLatencyOpen] = useState(false);
+  const [latencyAtOpen, setLatencyAtOpen] = useState(0);
+  const openLatency = () => { setLatencyAtOpen(recordLatency); setIsLatencyOpen(true); };
+  const closeLatency = () => {
+    setIsLatencyOpen(false);
+    if (recordLatency !== latencyAtOpen) showStatus(`녹음 지연을 ${recordLatency.toFixed(2)}초로 맞췄습니다.`);
+  };
 
   // 마이크 음을 악보에 넣음 (악기 범위 밖은 버리고 셈). 녹음 중 연달아 오므로 앞 결과에 이어서(setScore 함수형)
   const insertTakeNotes = useCallback((take, list) => {
@@ -1760,7 +1774,7 @@ export default function TabEditor() {
       // 이 녹음: 건반·마이크 음의 시각(오디오 시계)을 tickAt으로 악보 위치로 바꿔 칸에 맞춤
       recordTakeCount += 1;
       recordTakeRef.current = {
-        id: recordTakeCount, tickAt: tickAtSec, originAbs: startAbs, step: currentStep, isPiano,
+        id: recordTakeCount, tickAt: tickAtSec, originAbs: startAbs, step: currentStep, isPiano, extraLatency: recordLatency,
         placer: null, added: 0, skipped: 0,
       };
     }
@@ -1908,7 +1922,7 @@ export default function TabEditor() {
     schedule();
     session.schedTimer = setInterval(schedule, SCHEDULE_INTERVAL_MS);
     session.rafId = requestAnimationFrame(frame);
-  }, [score, bpm, cursor, currentStep, handleStop, finishPlayback, isMetronome, isPiano, followOriginal, sourceSync, activeAudio, originalMix]);
+  }, [score, bpm, cursor, currentStep, recordLatency, handleStop, finishPlayback, isMetronome, isPiano, followOriginal, sourceSync, activeAudio, originalMix]);
 
   // 튜토 재생: 튜토 화면의 지금 위치부터, 화면에 떨어지는 막대 그대로 소리냄
   //    - 정지하면 그 자리에 멈춤 (다시 누르면 이어서). 끝까지 갔으면 처음부터
@@ -2771,8 +2785,8 @@ export default function TabEditor() {
       if (e.key === 'Escape') setIsHelpOpen(false);
       return;
     }
-    // 기타로 바꾸기 창이 열려 있으면 편집 키는 막음 (Esc·Enter는 창이 직접 처리)
-    if (isGuitarSwitchOpen) return;
+    // 기타로 바꾸기 창, 녹음 지연 창이 열려 있으면 편집 키는 막음 (Esc·Enter는 창이 직접 처리)
+    if (isGuitarSwitchOpen || isLatencyOpen) return;
 
     // 스페이스바: 재생 / 녹음 / 정지 토글
     if (e.key === ' ') {
@@ -2894,9 +2908,9 @@ export default function TabEditor() {
       // 녹음 모드일 때 첫 건반을 누른 순간의 "정확한 시간"을 측정하여 퀀타이즈(스냅)
       const take = recordTakeRef.current;
       if (playbackState === 'RECORDING' && take && chordAccumulatorRef.current.size === 0) {
-        // 사용자는 출력 지연만큼 늦게 들리는 메트로놈(원곡)에 맞춰 누르므로 지연을 빼고 계산. 카운트인 중이면 녹음 시작 위치
+        // 사용자는 출력 지연만큼 늦게 들리는 메트로놈(원곡)에 맞춰 누르므로 지연(+ 녹음 지연 맞춤)을 빼고 계산. 카운트인 중이면 녹음 시작 위치
         // (녹음의 시계 tickAt: 고정 BPM 또는 원곡의 박)
-        const pressAbs = Math.max(take.originAbs, take.tickAt(getAudioCtx().currentTime - getOutputLatency()));
+        const pressAbs = Math.max(take.originAbs, take.tickAt(getAudioCtx().currentTime - getOutputLatency() - take.extraLatency));
 
         // 마디 시작을 기준으로 입력 단위(step) 그리드에 가장 가까운 곳으로 반올림
         const pos = fromAbs(score, Math.floor(pressAbs));
@@ -2971,7 +2985,7 @@ export default function TabEditor() {
       setRangeAnchor(null);
       setCursor(moveCursor(score, cursor, -currentStep));
     }
-  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view, pianoKeysOn, chordSel, selectedChord, chordQuantize, chordSymbolOnly, chordFollow, shapePick]);
+  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isLatencyOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view, pianoKeysOn, chordSel, selectedChord, chordQuantize, chordSymbolOnly, chordFollow, shapePick]);
 
   const handleKeyUp = useCallback((e) => {
     const key = e.key.toLowerCase();
@@ -3341,6 +3355,8 @@ export default function TabEditor() {
               <button className="tool-button advance-toggle mic-toggle" aria-pressed={micOn} onClick={toggleMic}
                 title="켜면 녹음할 때 마이크로 부르거나 친 음(한 번에 한 음)도 넣음. 이어폰을 쓰면 메트로놈 소리가 섞이지 않음">마이크</button>
               {micOn && <MicMeter subscribe={subscribeMic} />}
+              <button className="tool-button record-latency-button" onClick={openLatency}
+                title="녹음한 음(건반·마이크)이 칸보다 늦게나 일찍 들어갈 때 맞춤">녹음 지연 <b>{recordLatency.toFixed(2)}초</b></button>
             </span>
           )}
           {editorMode === 'TAB' && <span className="status-cell">줄 <b>{tabString}번</b> <kbd>↑</kbd><kbd>↓</kbd></span>}
@@ -3406,6 +3422,9 @@ export default function TabEditor() {
         <GuitarSwitchDialog options={guitarOptions} onConfirm={(choice) => switchToGuitar(choice)}
           onCancel={() => { setIsGuitarSwitchOpen(false); showStatus("기타로 바꾸지 않았습니다."); }} />
       )}
+
+      {/* 녹음 지연 맞추기 창 */}
+      {isLatencyOpen && <RecordLatencyDialog value={recordLatency} onChange={setRecordLatency} onClose={closeLatency} />}
 
       {/* 단축키 안내 */}
       {isHelpOpen && (

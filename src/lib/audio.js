@@ -97,6 +97,16 @@ export const getOutputLatency = () => {
   return ctx.outputLatency || ctx.baseLatency || 0;
 };
 
+// 녹음 지연 맞춤 (MIC_PLAN.md 4단계): 브라우저가 알려 주는 지연(위 출력 지연, 마이크 지연)에 사용자가 손으로 더하는 값 (초).
+// +면 녹음한 음을 그만큼 앞으로 당김 (블루투스 이어폰처럼 실제 지연이 알려진 값보다 클 때). 건반·마이크 녹음 모두
+export const MAX_RECORD_LATENCY = 0.5;
+export const RECORD_LATENCY_STEP = 0.01;
+export const clampRecordLatency = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(Math.min(MAX_RECORD_LATENCY, Math.max(-MAX_RECORD_LATENCY, n)) * 100) / 100;
+};
+
 // 컨텍스트가 일시정지 상태면 깨운다 (브라우저 자동재생 정책)
 export const resumeAudioCtx = async () => {
   const ctx = getAudioCtx();

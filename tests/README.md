@@ -15,7 +15,7 @@ npx playwright install chromium
 ## 실행
 
 ```
-npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 53개 → 요약)
+npm test                     # 전부 (빌드 → 미리보기 서버 → 테스트 54개 → 요약)
 npm test -- keyboard grand   # 이름에 keyboard 또는 grand가 들어간 것만
 npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드를 안 고쳤을 때)
 ```
@@ -78,6 +78,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `clipboard.ui.test.cjs` | 입력 모드 Ctrl+C·X·V·D (Ctrl+C의 C가 건반으로 들어가지 않음) |
 | `tab.ui.test.cjs` | TAB 입력 모드: ↑↓ 줄, 숫자 프렛(두 자리), X, 현재 줄 Backspace, 자동 전진, 지판 클릭, TAB 줄 클릭, Delete, 되돌리기 |
 | `select.ui.test.cjs` | 선택 모드 마우스: 음 클릭, Ctrl+클릭, 빈 곳 클릭, 끌기 네모, Ctrl+끌기, 고른 음 옮기고 되돌리기, 옮길 때 소리는 가장 앞 열만 |
+| `latency.ui.test.cjs` | 녹음 지연 맞추기: 상태 줄 버튼 → 창(슬라이더 포커스, ←→·↑↓ 0.01초, 직접 입력, ±0.5초 끝 값), 열린 동안 편집 키 막힘, Esc·Enter로 닫힘, 바뀌었을 때만 알림, 브라우저에 기억, 건반 녹음에 적용(지연 0 = 2·3·4박, 0.5초 = 1·2·3박), 밝은·어두운 스크린샷(`latency-light.png`, `latency-dark.png`) |
 | `mic.ui.test.cjs` | 마이크 단음 입력: 크롬 가짜 마이크(테스트가 만든 A3·C4·E4 되풀이 소리 파일)로 상태 줄 마이크 버튼·음 이름 표시, 16분음표 칸 녹음 → 높이 순서·칸 사이·길이·기타 줄·알림 음 수, 녹음 한 번 = 되돌리기 한 번(다시 하기), 녹음 아닐 때 안 넣음, 선택 모드에서 닫힘, 건반 녹음도 되돌리기 한 번, 밝은·어두운 스크린샷(`mic-light.png`, `mic-dark.png`) |
 | `undo.ui.test.cjs` | 되돌리기·다시 하기: 입력, Delete, 붙여넣기, 선택 모드 편집, 악기 전환. 빈 마디만 늘어난 건 기록 안 함 |
 | `range.ui.test.cjs` | 입력 모드 구간 선택(Shift+←→, 끌기, Shift+클릭), Backspace와 Delete |
