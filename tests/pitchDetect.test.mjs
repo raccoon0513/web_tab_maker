@@ -1,0 +1,175 @@
+// 실행: npm test (tests/README.md 참고)
+// 마이크 단음 입력 계산 (pitchDetect.js, MIC_PLAN.md): 만든 소리로 음 높이 찾기(YIN), 표본 줄이기, 음 나누기, 악보 칸 맞추기
+import assert from 'node:assert/strict';
+import {
+  DETECT_RATE, MIN_RMS, midiOfFreq, freqOfMidi, createResampler, yin, createNoteTracker, detectNotes, snapNote, snapNotes,
+} from '../src/lib/pitchDetect.js';
+
+const RATE = 48000;
+const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} != ${b} (±${eps})`);
+
+// --- 만든 소리 ---
+let seed = 7;
+const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * 2 - 1;
+const GUITAR = [1, 0.8, 0.6, 0.5, 0.35, 0.25, 0.15];    // 기타 비슷한 배음 세기
+const VOICE = [1, 0.5, 0.33, 0.25];
+// 음 하나: 배음(harm), 어택 5ms + 감쇠(decay 초, 0이면 그대로), 바이브레이션(vib 반음, vibHz)
+const tone = (midi, sec, { harm = VOICE, amp = 0.3, decay = 0, vib = 0, vibHz = 5.5, rate = RATE } = {}) => {
+  const n = Math.round(sec * rate);
+  const out = new Float32Array(n);
+  const f0 = freqOfMidi(midi);
+  const total = harm.reduce((a, b) => a + b, 0);
+  let phase = 0;
+  for (let i = 0; i < n; i += 1) {
+    const t = i / rate;
+    phase += (2 * Math.PI * f0 * 2 ** ((vib * Math.sin(2 * Math.PI * vibHz * t)) / 12)) / rate;
+    let s = 0;
+    harm.forEach((h, k) => { s += h * Math.sin((k + 1) * phase); });
+    out[i] = (amp * Math.min(1, t / 0.005) * (decay ? Math.exp(-t / decay) : 1) * s) / total;
+  }
+  return out;
+};
+const silence = (sec, rate = RATE) => new Float32Array(Math.round(sec * rate));
+const noise = (sec, a) => Float32Array.from({ length: Math.round(sec * RATE) }, () => a * rnd());
+const cat = (...parts) => {
+  const out = new Float32Array(parts.reduce((a, p) => a + p.length, 0));
+  let k = 0;
+  parts.forEach((p) => { out.set(p, k); k += p.length; });
+  return out;
+};
+const notesOf = (x, opts) => detectNotes(x, opts?.rate ?? RATE, opts).notes;
+// 기대한 음 [시작, 끝, 높이]와 비교 (시작 ±30ms, 끝 ±60ms: 창 크기 64ms 때문에 끝이 조금 늦음)
+// 쉼 없이 이어 부르는 곳은 창이 두 음에 걸쳐 중간 높이가 나와서 경계를 조금 늦게 잡음 (±45ms. 120 BPM 16분음표 반 칸 62ms 안이라 칸 맞추기로 흡수)
+const expectNotes = (got, want, msg, startEps = 0.03) => {
+  assert.deepEqual(got.map((n) => n.pitch), want.map((w) => w[2]), `${msg}: ${JSON.stringify(got)}`);
+  got.forEach((n, i) => {
+    near(n.start, want[i][0], startEps, `${msg} ${i} start`);
+    near(n.end, want[i][1], 0.06, `${msg} ${i} end`);
+  });
+};
+
+// 1. 높이 ↔ MIDI 번호
+assert.equal(midiOfFreq(440), 69);
+near(freqOfMidi(60), 261.6256, 1e-3, 'C4');
+near(midiOfFreq(freqOfMidi(40.3)), 40.3, 1e-9, 'round trip');
+
+// 2. YIN 한 창: 사인파와 기타 비슷한 소리 E2(40) ~ E6(88)이 20센트 안 (E6은 한 주기가 12표본뿐이고 높은 배음이 16000Hz에 다 안 들어가 10센트쯤 어긋남).
+//    조용함·잡음은 음 없음
+const frameOf = (midi, harm) => tone(midi, 1024 / DETECT_RATE + 0.01, { harm, rate: DETECT_RATE }).subarray(0, 1024);
+for (let m = 40; m <= 88; m += 3) {
+  [[1], GUITAR].forEach((harm) => {
+    const r = yin(frameOf(m, harm));
+    assert.ok(r.freq, `${m} found`);
+    near(midiOfFreq(r.freq), m, 0.2, `yin ${m} ${harm.length}`);
+    assert.ok(r.clarity > 0.85, `clarity ${m} ${r.clarity}`);
+  });
+}
+assert.equal(yin(new Float32Array(1024)).freq, null, 'zeros');
+assert.equal(yin(Float32Array.from({ length: 1024 }, () => 0.3 * rnd())).freq, null, 'white noise');
+// 약한 바탕음(2배음이 더 큼)도 한 옥타브 위로 착각하지 않음
+near(midiOfFreq(yin(frameOf(45, [0.3, 1, 0.6, 0.4])).freq), 45, 0.1, 'weak fundamental');
+
+// 3. 표본 줄이기: 조각으로 나눠 넣어도 한 번에 넣은 것과 같고, 길이는 1/3, 높이는 그대로
+{
+  const x = tone(57, 0.5);
+  const whole = createResampler(RATE)(x);
+  const r = createResampler(RATE);
+  const parts = [];
+  for (let i = 0; i < x.length; i += 128) parts.push(...r(x.subarray(i, i + 128)));
+  assert.equal(parts.length, whole.length);
+  parts.forEach((v, i) => near(v, whole[i], 1e-6, `chunk ${i}`));
+  near(whole.length, x.length / 3, 2, 'length');
+  near(midiOfFreq(yin(whole.subarray(2000, 3024)).freq), 57, 0.1, 'resampled pitch');
+  const x44 = tone(57, 0.5, { rate: 44100 });
+  near(midiOfFreq(yin(createResampler(44100)(x44).subarray(2000, 3024)).freq), 57, 0.1, '44100 resampled pitch');
+}
+
+// 4. 음 나누기
+// 4-1. 기타 비슷한 한 음 (감쇠): E2, A2, E3, E4, E5
+[40, 45, 52, 64, 76].forEach((m) => {
+  expectNotes(notesOf(cat(silence(0.2), tone(m, 1, { harm: GUITAR, decay: 0.6 }), silence(0.2))), [[0.2, 1.2, m]], `guitar ${m}`);
+});
+// 4-2. 노래 비슷한 소리의 바이브레이션은 한 음 (±0.5·±0.7반음, 5.5Hz·4Hz)
+[[0.5, 5.5], [0.7, 5.5], [0.5, 4]].forEach(([vib, vibHz]) => {
+  expectNotes(notesOf(cat(silence(0.2), tone(62, 1.5, { vib, vibHz }), silence(0.2))), [[0.2, 1.7, 62]], `vibrato ${vib} ${vibHz}`);
+});
+// 4-3. 멜로디 (사이에 쉼): C4 D4 E4
+expectNotes(notesOf(cat(silence(0.3), tone(60, 0.4), silence(0.1), tone(62, 0.4), silence(0.1), tone(64, 0.8), silence(0.3))),
+  [[0.3, 0.7, 60], [0.8, 1.2, 62], [1.3, 2.1, 64]], 'melody');
+// 4-4. 이어 부르기 (쉼 없이 반음씩, 바이브레이션이 있어도)
+expectNotes(notesOf(cat(silence(0.2), tone(60, 0.4), tone(61, 0.4), tone(62, 0.4), silence(0.2))),
+  [[0.2, 0.6, 60], [0.6, 1.0, 61], [1.0, 1.4, 62]], 'legato semitones', 0.045);
+expectNotes(notesOf(cat(silence(0.2), tone(60, 0.6, { vib: 0.4 }), tone(61, 0.6, { vib: 0.4 }), silence(0.2))),
+  [[0.2, 0.8, 60], [0.8, 1.4, 61]], 'legato with vibrato', 0.045);
+// 4-5. 빠른 16분음표 (120 BPM, 한 음 0.125초)
+{
+  const run = [60, 62, 64, 65, 67, 65, 64, 62];
+  expectNotes(notesOf(cat(silence(0.2), ...run.map((m) => tone(m, 0.125)), silence(0.2))),
+    run.map((m, i) => [0.2 + i * 0.125, 0.2 + (i + 1) * 0.125, m]), 'fast sixteenths', 0.045);
+}
+// 4-6. 같은 높이를 다시 튕김 (소리가 줄었다가 갑자기 커짐) → 두 음
+expectNotes(notesOf(cat(silence(0.3), tone(57, 0.5, { harm: GUITAR, decay: 0.25 }), tone(57, 0.6, { harm: GUITAR, decay: 0.25 }), silence(0.3))),
+  [[0.3, 0.8, 57], [0.8, 1.4, 57]], 'repluck');
+// 4-7. 버리는 것: 30ms 짧은 소리, 아주 작은 소리, 잡음
+assert.deepEqual(notesOf(cat(silence(0.3), tone(60, 0.03), silence(0.3))), [], 'blip');
+assert.deepEqual(notesOf(cat(silence(0.2), tone(60, 0.5, { amp: MIN_RMS }), silence(0.2))), [], 'too quiet');
+assert.deepEqual(notesOf(noise(1, 0.005)), [], 'quiet noise');
+assert.deepEqual(notesOf(noise(1, 0.2)), [], 'loud noise');
+// 4-8. 잡음 섞인 음, 44100Hz 입력, 큰 조각으로 넣어도 같은 결과
+{
+  const x = tone(64, 0.8);
+  const nz = noise(0.8, 0.03);
+  expectNotes(notesOf(cat(silence(0.2), x.map((v, i) => v + nz[i]), silence(0.2))), [[0.2, 1.0, 64]], 'tone + noise');
+  expectNotes(notesOf(cat(silence(0.2, 44100), tone(57, 0.5, { harm: GUITAR, rate: 44100 }), silence(0.2, 44100)), { rate: 44100 }),
+    [[0.2, 0.7, 57]], '44100');
+  const song = cat(silence(0.3), tone(60, 0.4), silence(0.1), tone(62, 0.4), silence(0.3));
+  assert.deepEqual(notesOf(song, { chunk: 4096 }), notesOf(song, { chunk: 128 }), 'chunk size');
+}
+// 4-9. 지금 울리는 음 (화면 표시): 음 중간엔 그 음, 멈추면(flush) 없음
+{
+  const tracker = createNoteTracker();
+  const x = cat(silence(0.1), tone(69, 0.5));
+  const { frames } = detectNotes(x, RATE);
+  frames.forEach((f) => tracker.push(f));
+  assert.equal(tracker.active()?.pitch, 69);
+  near(tracker.active().start, 0.1, 0.03, 'active start');
+  const rest = tracker.flush();
+  assert.equal(rest.length, 1);
+  assert.equal(tracker.active(), null);
+}
+// 4-10. 속도: 10초 소리가 1초 안 (실제로는 수십 ms)
+{
+  const long = cat(...Array.from({ length: 20 }, (_, i) => tone(48 + (i % 12), 0.5, { harm: GUITAR, decay: 0.5 })));
+  const t0 = performance.now();
+  const notes = notesOf(long);
+  const ms = performance.now() - t0;
+  assert.equal(notes.length, 20);
+  notes.forEach((n, i) => assert.equal(n.pitch, 48 + (i % 12)));
+  assert.ok(ms < 1000, `10 s took ${ms}ms`);
+  console.log(`pitchDetect: 10초 소리 ${Math.round(ms)}ms`);
+}
+
+// 5. 악보 칸 맞추기: 120 BPM(1 tick = 1/96초), 녹음 시작 10초 = 2마디 처음(192), 칸 = 8분음표(24 tick = 0.25초)
+{
+  const opts = { originSec: 10, originAbs: 192, secondsPerTick: 60 / 120 / 48, step: 24 };
+  // 시작 10.26초 → 1칸(216), 끝 10.74초 → 3칸 → 길이 2칸
+  assert.deepEqual(snapNote({ start: 10.26, end: 10.74, pitch: 60 }, opts), { abs: 216, ticks: 48, pitch: 60 });
+  // 아주 짧아도 한 칸
+  assert.deepEqual(snapNote({ start: 10.0, end: 10.05, pitch: 60 }, opts), { abs: 192, ticks: 24, pitch: 60 });
+  // 지연 0.05초를 빼면 10.31초 → 1칸
+  assert.deepEqual(snapNote({ start: 10.31, end: 10.79, pitch: 60 }, { ...opts, latencySec: 0.05 }), { abs: 216, ticks: 48, pitch: 60 });
+  // 녹음 시작 전: 반 칸 넘게 이르면 버림, 조금 이르면 첫 칸
+  assert.equal(snapNote({ start: 9.8, end: 10.2, pitch: 60 }, opts), null);
+  assert.equal(snapNote({ start: 9.9, end: 10.2, pitch: 60 }, opts).abs, 192);
+  // 여러 음: 같은 칸이면 더 길게 낸 음, 겹치면 다음 음 시작에서 자름
+  assert.deepEqual(snapNotes([
+    { start: 10.0, end: 10.05, pitch: 60 }, { start: 10.1, end: 10.4, pitch: 62 },   // 둘 다 192 → 62 (끝 10.4초 → 2칸)
+    { start: 10.5, end: 11.1, pitch: 64 }, { start: 10.75, end: 11.0, pitch: 65 },   // 240(길이 72) → 264에서 자름
+  ], opts), [
+    { abs: 192, ticks: 48, pitch: 62 },
+    { abs: 240, ticks: 24, pitch: 64 },
+    { abs: 264, ticks: 24, pitch: 65 },
+  ]);
+}
+
+console.log('pitchDetect: all tests passed');

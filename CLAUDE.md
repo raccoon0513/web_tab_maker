@@ -24,7 +24,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 50개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 51개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -60,6 +60,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/midiExport.js` | 악보 → MIDI 파일 (기타는 줄마다 채널). `scoreToNoteEvents`, `MUTE_CHANNEL`은 scoreNotes.js에서 가져와 다시 내보냄 |
 | `src/lib/audio.js` | 소리 (Web Audio API 직접 사용): 삼각파, 기타음(Karplus-Strong), EQ, 메트로놈, 원곡 소리 재생(`playOriginal`) |
 | `src/lib/audioSync.js` | 원곡 같이 재생 계산: 맞춤 정보(.json) 읽기 `parseSyncJson`, 악보 tick ↔ 원곡 초 `makeTimeMap` |
+| `src/lib/pitchDetect.js` | 마이크 단음 입력 계산 (`MIC_PLAN.md`): 표본 줄이기(`createResampler`), 음 높이 찾기(`yin`), 프레임 흐름(`createPitchStream`), 음 나누기(`createNoteTracker`, `detectNotes`), 악보 칸 맞추기(`snapNote`). 화면 연결은 아직 (2단계) |
 | `src/components/Icons.jsx` | 툴바 아이콘 |
 | `tests/` | 테스트와 실행 스크립트. 자세한 것은 `tests/README.md` |
 
@@ -389,5 +390,9 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
    - ~~원곡 같이 재생 1단계~~ (끝남, 2026-12-03. 위 "원곡 같이 재생", 테스트 `audioSync.test.mjs`, `sync.ui.test.cjs`).
      실제 곡(tab_song_box의 음원 + MIDI + .json)으로 귀로 확인은 아직 안 함.
      ~~튜토에서도 원곡~~ (끝남, 2026-12-04). 다음 후보: 소리 파일을 브라우저에 저장(IndexedDB), 연습용 재생 속도(원곡은 음높이 유지), 박 번호 대신 편집을 따라가는 맞춤.
+7. **마이크 단음 입력 (진행 중, 2026-12-07 사용자 결정 "마이크 단음만", 설계안 "진행")**: 녹음할 때 마이크로 노래·악기 한 음씩을 받아 바로 음표로.
+   기획 `MIC_PLAN.md` (정한 것: 단음만, 서버·새 패키지 없이 브라우저 안에서 YIN, 길이는 실제 길이를 칸에 맞춤, 녹음 한 번 = 되돌리기 한 번, 안내 문구 없음).
+   1단계(계산 `src/lib/pitchDetect.js`, 만든 소리로 테스트) 끝. 다음 2단계(상태 줄 마이크 버튼, 음 표시, 녹음 연결, 가짜 마이크 화면 테스트).
+   실제 마이크·사람 목소리로는 아직 안 해 봄 (2단계에서).
 6. ~~컴퓨터 키보드 피아노 입력 켜고 끄기 (`Alt+K`)~~ (끝남, 2026-12-05. 위 "입력"의 "컴퓨터 키보드 입력 켜고 끄기", 테스트 `keyboard.test.cjs`).
    `Alt+←→`는 브라우저 뒤로/앞으로라 쓰지 않음.
