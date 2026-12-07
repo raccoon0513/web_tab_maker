@@ -30,6 +30,20 @@ const assert = require('assert');
     const r = await page.locator('.tutorial-view').boundingBox();
     const sb = await page.locator('.statusbar').boundingBox();
     assert.ok(r.y + r.height <= sb.y, `roll fits above statusbar ${r.y + r.height} ${sb.y}`);
+    // 튜토 폭은 악보 줄처럼 창 폭을 따라감: 종이 안쪽을 꽉 채우고(1440 창이면 1200보다 넓음), 창을 줄이면 다시 맞춤
+    const rollFit = () => page.evaluate(() => {
+      const paper = document.querySelector('.score-paper'); const s = getComputedStyle(paper); const ws = document.querySelector('.workspace');
+      return { view: document.querySelector('.tutorial-view').getBoundingClientRect().width, canvas: document.querySelector('.tutorial-view canvas').getBoundingClientRect().width,
+        room: paper.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), overflow: ws.scrollWidth - ws.clientWidth };
+    });
+    if (theme === 'light') {
+      const wide = await rollFit();
+      assert.ok(wide.view > 1200 && Math.abs(wide.view - wide.room) < 1.5 && Math.abs(wide.canvas - wide.view) < 1.5 && wide.overflow === 0, `roll fills paper ${JSON.stringify(wide)}`);
+      await page.setViewportSize({ width: 1000, height: 900 }); await page.waitForTimeout(500);
+      const narrow = await rollFit();
+      assert.ok(narrow.view < 1000 && Math.abs(narrow.view - narrow.room) < 1.5 && Math.abs(narrow.canvas - narrow.view) < 1.5 && narrow.overflow === 0, `roll follows resize ${JSON.stringify(narrow)}`);
+      await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(500);
+    }
     assert.ok(await page.isDisabled('input[aria-label="BPM"]'));
     await page.screenshot({ path: output(`roll_${theme}_start.png`) });
 

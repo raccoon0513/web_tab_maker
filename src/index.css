@@ -272,7 +272,7 @@ body {
   -webkit-touch-callout: none;
 }
 
-/* 원곡 튜토리얼: 악보 줄과 같은 폭, 높이는 화면에 맞춤 */
+/* 원곡 튜토리얼: 악보 줄과 같은 폭(App이 창 폭에 맞춰 style로 넘김, 없으면 1200px), 높이는 화면에 맞춤 */
 .tutorial-view {
   position: relative;
   width: 1200px;

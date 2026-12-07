@@ -37,7 +37,8 @@ const roundRect = (ctx, x, y, w, h, r) => {
   ctx.closePath();
 };
 
-export default function PianoRoll({ timeline, theme, playing, controlRef }) {
+// width: 튜토 화면 폭 (App이 악보 줄 폭과 같게 넘김, 창 폭을 따라감). 바뀌면 아래 ResizeObserver가 다시 그림
+export default function PianoRoll({ timeline, theme, playing, controlRef, width }) {
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
   const timeRef = useRef(START_TIME);
@@ -205,7 +206,7 @@ export default function PianoRoll({ timeline, theme, playing, controlRef }) {
   }, [timeline]);
 
   return (
-    <div className="tutorial-view" ref={wrapRef}>
+    <div className="tutorial-view" ref={wrapRef} style={width ? { width } : undefined}>
       <canvas className="tutorial-canvas" ref={canvasRef} aria-label="피아노 튜토리얼: 떨어지는 막대가 건반에 닿을 때 그 음을 칩니다" />
     </div>
   );

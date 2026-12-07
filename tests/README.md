@@ -79,7 +79,7 @@ npm test -- --skip-build     # 빌드를 건너뛰고 지난 빌드로 (코드�
 | `undo.ui.test.cjs` | 되돌리기·다시 하기: 입력, Delete, 붙여넣기, 선택 모드 편집, 악기 전환. 빈 마디만 늘어난 건 기록 안 함 |
 | `range.ui.test.cjs` | 입력 모드 구간 선택(Shift+←→, 끌기, Shift+클릭), Backspace와 Delete |
 | `keyboard.test.cjs` | 옥타브(Ctrl+←→, 바 클릭·끌기), Ctrl+건반 키는 입력 안 됨, Alt+K 컴퓨터 키보드 입력 끄기·기억·다시 켜기, 화면 건반 클릭, 길이 버튼 |
-| `tutorial.ui.test.cjs` | 튜토 화면, 재생/멈춤, 휠, 커서 연동 |
+| `tutorial.ui.test.cjs` | 튜토 화면, 재생/멈춤, 휠, 커서 연동, 튜토 폭이 창 폭을 따라감(종이를 꽉 채움, 창을 줄이면 다시 맞춤) |
 | `midi.ui.test.cjs`, `convert.ui.test.cjs` | MIDI 가져오기, 원곡 패널, 피아노 악보로 변환 |
 | `midiexport.ui.test.cjs` | MIDI 내보내기 버튼 → 그 파일 가져오기 → 기타 악보로 변환하면 TAB 그대로 (E2 아래 빨간 음은 편곡이 옥타브를 올림) |
 | `arrange.ui.test.cjs` | 기타용으로 정리: 버튼, 알림, 보라색(TAB 숫자 색과 오선보 머리), 다시 눌러도 그대로, 되돌리기·다시 하기, 직접 옮기면 보라색 지움, 피아노에서는 버튼 없음, 원곡 → 기타 변환("칠 수 있게")에도 적용 |

@@ -3136,7 +3136,7 @@ export default function TabEditor() {
           {/* 재생 진행 바 (재생 중에만 표시, 위치는 updatePlayhead가 매 프레임 갱신) */}
           <div ref={playheadRef} className="playhead" />
           {isTutorialView ? (
-            <PianoRoll timeline={timeline} theme={theme} playing={playbackState === 'PLAYING'} controlRef={rollRef} />
+            <PianoRoll timeline={timeline} theme={theme} playing={playbackState === 'PLAYING'} controlRef={rollRef} width={scoreLineWidth} />
           ) : (
           <ScoreView
             score={score}
