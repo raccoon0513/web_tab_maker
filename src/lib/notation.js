@@ -131,7 +131,10 @@ const staffSpecs = (notation) => (notation.grand
 
 // --- 크기 ---
 
-export const LINE_WIDTH = 1200;          // 한 줄 폭 (px)
+// 한 줄 폭 (px). 화면에서는 App이 작업 영역 폭에 맞춰 넘김(2026-12-07 사용자 결정 "화면 폭 따라가기"), 이 값은 기본값
+export const LINE_WIDTH = 1200;
+// 화면이 아주 좁아도 이만큼은 둠 (큰보표 첫 마디 = 음자리표·박자표 + 8분음표 8개 마디가 들어가는 폭). 더 좁으면 옆으로 스크롤
+export const MIN_LINE_WIDTH = 420;
 // 마디 최소 폭은 "4/4에 8분음표 8개가 있는 마디"의 폭 (referenceWidth, 2026-12-07 사용자 결정)
 const MEASURE_PADDING = 28;              // 음표 양옆 여백
 const SPACING_FACTOR = 1.35;             // 최소 폭에 곱해 숨 쉴 틈을 줌

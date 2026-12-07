@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import {
   IconPlayFromStart, IconPlayMeasure, IconPlay, IconRecord, IconStop, IconMetronome,
   IconSetLength, IconExtend, IconOpen, IconSave, IconNew, IconSun, IconMoon, IconHelp, IconMidi,
 } from './components/Icons';
 import { parseMidi, summarizeTrack, countMeasures, pitchName } from './lib/midiImport';
-import { VIEW_STAFF, VIEW_BOTH, VIEW_TAB, DEFAULT_NOTATION, LINE_WIDTH, pitchLabel, timeToX, tieInfoOf } from './lib/notation';
+import { VIEW_STAFF, VIEW_BOTH, VIEW_TAB, DEFAULT_NOTATION, LINE_WIDTH, MIN_LINE_WIDTH, pitchLabel, timeToX, tieInfoOf } from './lib/notation';
 import ScoreView, { findMeasure, measureSpanY } from './components/ScoreView';
 import PianoRoll from './components/PianoRoll';
 import KeyboardPanel from './components/KeyboardPanel';
@@ -65,6 +65,8 @@ const EQ_STORAGE_KEY = 'tabEditorEq';
 
 const THEME_STORAGE_KEY = 'tabEditorTheme';
 const VIEW_STORAGE_KEY = 'tabEditorView';
+// 창 크기를 바꾼 뒤 악보 줄을 다시 나누기까지 기다리는 시간 (끄는 동안 계속 다시 그리지 않게)
+const LINE_RESIZE_DELAY_MS = 150;
 
 // 원곡 같이 재생: 원곡 볼륨과 악보 소리 볼륨(0~100). 악보가 아닌 개인 설정이라 따로 저장
 const ORIGINAL_MIX_STORAGE_KEY = 'tabEditorOriginalMix';
@@ -578,6 +580,27 @@ export default function TabEditor() {
     [toolbarRef.current, statusbarRef.current].forEach(el => el && ro.observe(el));
     update();
     return () => ro.disconnect();
+  }, []);
+  // 악보 한 줄 폭은 화면 폭을 따라감 (2026-12-07 사용자 결정 "화면 폭 따라가기"):
+  // 작업 영역 줄(.workspace-row) 폭 - 작업 영역·종이의 양옆 여백과 테두리. 코드 창 폭은 그릴 때 뺌 (창을 열고 닫을 때 바로 맞게).
+  // 창 크기를 바꾸는 동안에는 기다렸다가 멈춘 뒤 한 번만 다시 나눔 (줄을 다시 그리는 일이라)
+  const workspaceRowRef = useRef(null);
+  const [scoreRoom, setScoreRoom] = useState(null);
+  useLayoutEffect(() => {
+    const row = workspaceRowRef.current;
+    if (!row) return undefined;
+    const sideOf = (el) => {
+      if (!el) return 0;
+      const s = getComputedStyle(el);
+      return ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, k) => sum + (parseFloat(s[k]) || 0), 0);
+    };
+    const measure = () => setScoreRoom(Math.floor(row.clientWidth - sideOf(row.querySelector('.workspace')) - sideOf(row.querySelector('.score-paper'))));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    let timer = null;
+    const ro = new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(measure, LINE_RESIZE_DELAY_MS); });
+    ro.observe(row);
+    return () => { clearTimeout(timer); ro.disconnect(); };
   }, []);
   
   // 재생 관련 상태
@@ -2879,6 +2902,8 @@ export default function TabEditor() {
   const cursorBeat = Math.round((cursor.time / beatUnitTicks(cursorTimeSig) + 1) * 100) / 100;
   // 코드 창이 열려 있으면 악보 줄을 창 폭만큼 좁힘
   const isChordPanelOpen = editorMode === 'CHORD' && !isTutorialView;
+  // 악보 한 줄 폭: 잰 작업 영역 폭(재기 전에는 예전 기본 1200px)에서 코드 창 폭을 빼고, 너무 좁으면 최소 폭
+  const scoreLineWidth = Math.max(MIN_LINE_WIDTH, (scoreRoom ?? LINE_WIDTH) - (isChordPanelOpen ? CHORD_PANEL_WIDTH : 0));
 
   return (
     <div className="app" data-theme={theme} ref={appRef}>
@@ -3085,7 +3110,7 @@ export default function TabEditor() {
       </div>
 
       {/* 작업 영역: 회색 바탕 위의 악보 종이 (코드 모드면 오른쪽에 코드 창) */}
-      <div className="workspace-row">
+      <div className="workspace-row" ref={workspaceRowRef}>
       <div className="workspace">
         <div className="main-column">
         {/* 원곡 정보는 악보 보기에서만 (튜토는 아래 원곡 소리 줄만) */}
@@ -3122,7 +3147,7 @@ export default function TabEditor() {
             cursor={cursor}
             selectedNotes={selectedNotes}
             step={editorMode === 'CHORD' ? 1 : currentStep}
-            lineWidth={isChordPanelOpen ? LINE_WIDTH - CHORD_PANEL_WIDTH : LINE_WIDTH}
+            lineWidth={scoreLineWidth}
             clickable={editorMode === 'INPUT' || editorMode === 'TAB' || editorMode === 'CHORD'}
             chordMode={editorMode === 'CHORD'}
             selectedChord={editorMode === 'CHORD' ? selectedChord : null}

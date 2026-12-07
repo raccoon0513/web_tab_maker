@@ -23,6 +23,8 @@ const assert = require('assert');
   const mode = () => page.$eval('#toolbar-modes button[aria-pressed="true"]', e => e.textContent);
   const current = () => page.textContent('.chord-current');
   const lineWidth = () => page.$eval('.score-line', e => e.getBoundingClientRect().width);
+  // 줄 폭은 창 폭을 따라감 (코드 창이 없을 때의 폭을 재 두고, 창이 열리면 그보다 280px 좁음)
+  let fullWidth = 0;
   const pressedIn = (sel) => page.$$eval(`${sel} .chord-item[aria-pressed="true"]`, es => es.map(e => e.textContent));
   // 퀀타이즈 버튼 묶음: 눌린 단위, 단위 고르기, 버튼마다 음표 그림(없으면 글자)
   const quant = () => page.getAttribute('.chord-quantize button[aria-pressed="true"]', 'data-unit');
@@ -32,12 +34,13 @@ const assert = require('assert');
   // A: 컴퓨터 건반 입력이 켜져 있으면 안 됨 (A는 건반 키가 아니라 음도 안 들어감)
   await page.keyboard.press('a');
   assert.equal(await mode(), '입력'); assert.equal(await page.locator('.chord-panel').count(), 0);
-  assert.equal(await lineWidth(), 1200);
+  fullWidth = await lineWidth();
+  assert.ok(fullWidth > 1200, `line follows window: ${fullWidth}`);
   await page.keyboard.press('Alt+k'); await page.keyboard.press('a');
   assert.equal(await mode(), '코드');
   assert.equal(await page.locator('.chord-panel').count(), 1);
   assert.equal(await page.locator('.key-panel').count(), 0, 'no piano keys panel');
-  assert.equal(await lineWidth(), 1200 - 280, 'score narrows');
+  assert.equal(await lineWidth(), fullWidth - 280, 'score narrows');
   // 창은 도구 줄 바로 아래에서 상태 줄 바로 위까지
   const geo = await page.evaluate(() => {
     const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -176,7 +179,7 @@ const assert = require('assert');
   assert.equal(await mode(), '입력');
   assert.equal(await page.locator('.chord-panel').count(), 0);
   assert.equal(await page.locator('.chord-quantize').count(), 0);
-  assert.equal(await lineWidth(), 1200);
+  assert.equal(await lineWidth(), fullWidth);
   await page.click('.chord-symbol:text-is("Am7")');
   assert.equal(await page.locator('.chord-symbol.is-selected').count(), 0);
   // 툴바 버튼으로도 들어감. 컴퓨터 건반이 켜져 있어도 코드 모드에서는 A로 나옴
