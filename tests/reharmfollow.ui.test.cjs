@@ -1,6 +1,7 @@
 // 실행: npm test (tests/README.md 참고)
 // 리하모니 3단계 (REHARM_PLAN.md 6장, 13장): 반주를 만든 뒤 코드를 바꾸면 손대지 않은 마디의 반주가 같은 패턴으로 새 코드를 따라감.
-// 손으로 고친 마디는 그대로(알림), 코드와 반주가 되돌리기 한 번, 구간 리하모니도 같음, 밝은·어두운 화면
+// 손으로 고친 마디는 그대로(알림), 코드와 반주가 되돌리기 한 번, 구간 리하모니도 같음, 밝은·어두운 화면 (3-1).
+// 구성음 (3-2, 14장): "코드 표기만"을 끄고 넣은 음에 ct, 리하모니에 손대지 않은 구성음이 새 코드로, 전위한(손댄) 구성음은 그대로, 되돌리기 한 번
 const { BASE_URL, output } = require('./support/env.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
@@ -132,6 +133,69 @@ const assert = require('assert');
   await page.click('.chord-symbol:text-is("Dm")'); await page.waitForTimeout(100);
   await clickRow('Dm7', '텐션');
   assert.match(await status(), /반주 1마디도 새 코드로 다시 만들었습니다\.$/);
+
+  // ===== 3-2 구성음 =====
+  // 빈 피아노 악보(C장조), "코드 표기만" 끔: 검색칸으로 F, C, Dm, G를 한 마디씩 넣으면 구성음(ct)도 들어감
+  await page.evaluate((d) => {
+    localStorage.clear();
+    localStorage.setItem('tabEditorPianoKeys', '0');
+    localStorage.setItem('tabEditorView', 'staff');
+    localStorage.setItem('tabEditorChordSymbolOnly', '0');
+    localStorage.setItem('tabEditorScore', JSON.stringify(d));
+  }, { version: 4, bpm: 100, instrument: 'piano', measures: [{ id: 1, timeSig: ts, key: { tonic: 'C', mode: 'major' }, beats: [] }] });
+  await page.reload(); await page.waitForTimeout(300);
+  await page.click('body', { position: { x: 5, y: 5 } });
+  await key('a');
+  await page.click('.chord-quantize button[data-unit="measure"]'); await page.waitForTimeout(80);
+  assert.equal(await page.getAttribute('.chord-symbol-only', 'aria-pressed'), 'false');
+  const enterChord = async (name) => {
+    await page.click('.chord-search'); await page.keyboard.type(name); await page.keyboard.press('Enter'); await page.waitForTimeout(100);
+  };
+  const ctOf = (m, t = 0) => { const bt = m.beats.find(x => x.time === t); return bt ? bt.notes.filter(n => n.ct).map(n => n.pitch).sort((x, y) => x - y) : []; };
+  await enterChord('F');
+  await enterChord('C');
+  // 2마디 C는 넣자마자 Alt+↑ 전위 (E G C, 기호 C/E) = 손댄 구성음. 검색칸에서 나와서 (넣은 음은 골라진 채)
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await key('Alt+ArrowUp');
+  await enterChord('Dm');
+  await enterChord('G');
+  let tones = await saved();
+  assert.deepEqual(tones.map(m => ctOf(m)), [[53, 57, 60], [52, 55, 60], [50, 53, 57], [55, 59, 62]]);
+  assert.ok(tones.every(m => m.beats.every(bt => bt.notes.every(n => n.ct === true))), '넣은 음은 모두 ct');
+  assert.deepEqual(await symbols(), ['F', 'C/E', 'Dm', 'G']);
+
+  // 기호 하나: G → G7. 4마디 구성음이 G7로 (같은 옥타브)
+  await key('Escape');
+  await page.click('.chord-symbol:text-is("G")'); await page.waitForTimeout(100);
+  await clickRow('G7', '텐션');
+  assert.equal(await status(), '코드를 바꿨습니다: G7 (텐션). 구성음 1곳도 새 코드로 바꿨습니다.');
+  now = await saved();
+  assert.deepEqual(ctOf(now[3]), [55, 59, 62, 65]);
+  [0, 1, 2].forEach(mi => assert.deepEqual(now[mi], tones[mi], `${mi + 1}마디 그대로`));
+  await page.screenshot({ path: output('reharm_follow_ct_light.png') });
+  await page.click('button[title="어두운 화면으로"]'); await page.waitForTimeout(100);
+  await page.screenshot({ path: output('reharm_follow_ct_dark.png') });
+  await page.click('button[title="밝은 화면으로"]'); await page.waitForTimeout(80);
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await key('Control+z');
+  assert.deepEqual(await saved(), tones, '되돌리기 한 번에 코드와 구성음');
+
+  // 구간 (1~4마디 텐션): 손대지 않은 세 곳만 따라가고, 전위한 2마디는 그대로
+  await key('Escape');
+  await goTo(1, 1);
+  for (let i = 0; i < 3; i++) await key('Shift+ArrowRight');
+  assert.ok((await page.textContent('.statusbar')).includes('선택 16박'));
+  const tensionRow = await page.$$eval('.chord-reharm-item', es => es.findIndex(e => e.querySelector('.chord-reharm-method').textContent.startsWith('텐션')));
+  await page.locator('.chord-reharm-item').nth(tensionRow).click(); await page.waitForTimeout(120);
+  assert.match(await status(), /^코드 \d곳을 바꿨습니다 \(텐션\)\. 구성음은 3곳을 새 코드로 바꾸고, 1곳은 그대로 두었습니다 \(손으로 고친 구성음\)\.$/);
+  now = await saved();
+  assert.deepEqual(ctOf(now[0]), [53, 57, 60, 64], 'FM7');
+  assert.deepEqual(ctOf(now[1]), [52, 55, 60], '전위한 C/E 그대로');
+  assert.deepEqual(ctOf(now[2]), [50, 53, 57, 60], 'Dm7');
+  assert.deepEqual(ctOf(now[3]), [55, 59, 62, 65], 'G7');
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await key('Control+z');
+  assert.deepEqual(await saved(), tones);
 
   assert.deepEqual(errs, []);
   console.log('reharm follow ui ok');

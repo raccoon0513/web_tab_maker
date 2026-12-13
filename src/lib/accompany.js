@@ -634,21 +634,22 @@ export const planAccompaniment = (score, { bpm = 120, pattern = AUTO_PATTERN, st
 
 const partsOf = (beat) => beat.notes.map((note) => ({ note, len: note.sustain || beat.duration }));
 
-// [start, end)에서 시작하는 비트에서 반주 음(acc)을 뺌. 반주만 있던 비트는 없어지고, 남은 음은 자기 길이를 들고 감 (parts)
-const stripAccompaniment = (score, start, end) => {
+// [start, end)에서 시작하는 비트에서 drop(음, 비트 위치)인 음을 뺌. 그 음만 있던 비트는 없어지고, 남은 음은 자기 길이를 들고 감 (parts)
+const stripNotes = (score, start, end, drop) => {
   let removed = 0;
   const items = [];
   flatten(score).forEach(({ abs, beat }) => {
-    if (abs < start || abs >= end || !beat.notes.some((n) => n.acc)) {
+    if (abs < start || abs >= end || !beat.notes.some((n) => drop(n, abs))) {
       items.push({ abs, beat });
       return;
     }
-    const parts = partsOf(beat).filter((p) => !p.note.acc);
+    const parts = partsOf(beat).filter((p) => !drop(p.note, abs));
     removed += beat.notes.length - parts.length;
     if (parts.length > 0) items.push({ abs, beat, parts });
   });
   return { items, removed };
 };
+const isAcc = (n) => !!n.acc;
 
 // 비트 길이 맞추기. 바뀐 비트(parts가 있음)와 [start, end) 둘레의 비트는 음들 중 가장 짧은 길이,
 // 나머지는 원래 길이. 어느 쪽이든 다음 비트 시작에서 자름 (엇박 멜로디 앞에 반주 비트가 생겨도 겹치지 않게).
@@ -679,13 +680,15 @@ const settle = (items, start, end) => {
   });
 };
 
-// 반주 음을 악보에 합침 → { score, added }. [start, end)에서 시작하는 이전 반주 음(acc)은 먼저 지움 (멜로디는 안 건드림).
-//   같은 순간의 기존 비트에 더하고(같은 높이가 이미 있으면 뺌, 기타는 같은 줄에 음이 있어도 뺌), 없으면 새 비트. 비트 길이는 settle
-export const applyAccompaniment = (score, notes, { start = 0, end = Infinity } = {}) => {
-  const { items } = stripAccompaniment(score, start, end);
+// 악보 고쳐 쓰기 → { score, added, removed }: [start, end)에서 시작하는 비트에서 drop(음, 비트 위치)인 음을 빼고 add 음을 더함.
+//   add = [{ abs, ticks, note }]. 같은 순간의 기존 비트에 더하고(같은 높이가 이미 있으면 뺌, 기타 음은 같은 줄에 음이 있어도 뺌),
+//   없으면 새 비트. 비트 길이는 settle (더한 음이 비트보다 짧으면 비트를 줄이고, 더 긴 음은 sustain으로 제 길이)
+//   반주 합치기와 리하모니 구성음 따라 바꾸기(reharmFollow.js)가 같이 씀
+export const rewriteNotes = (score, { drop, add = [], start = 0, end = Infinity }) => {
+  const { items, removed } = stripNotes(score, start, end, drop);
   const byAbs = new Map(items.map((it) => [it.abs, it]));
   let added = 0;
-  notes.forEach(({ abs, pitch, ticks, string }) => {
+  add.forEach(({ abs, ticks, note }) => {
     let target = byAbs.get(abs);
     if (!target) {
       target = { abs, beat: { time: 0, duration: ticks, notes: [] }, parts: [] };
@@ -693,11 +696,18 @@ export const applyAccompaniment = (score, notes, { start = 0, end = Infinity } =
       items.push(target);
     }
     if (!target.parts) target.parts = partsOf(target.beat);
-    if (target.parts.some((p) => (!p.note.mute && p.note.pitch === pitch) || (string != null && p.note.string === string))) return;
-    target.parts.push({ note: string != null ? { pitch, string, acc: true } : { pitch, acc: true }, len: ticks });
+    if (target.parts.some((p) => (!p.note.mute && p.note.pitch === note.pitch) || (note.string != null && p.note.string === note.string))) return;
+    target.parts.push({ note: { ...note }, len: ticks });
     added += 1;
   });
-  return { score: layout(score, settle(items, start, end)), added };
+  return { score: layout(score, settle(items, start, end)), added, removed };
+};
+
+// 반주 음을 악보에 합침 → { score, added }. [start, end)에서 시작하는 이전 반주 음(acc)은 먼저 지움 (멜로디는 안 건드림)
+export const applyAccompaniment = (score, notes, { start = 0, end = Infinity } = {}) => {
+  const add = notes.map(({ abs, pitch, ticks, string }) => ({ abs, ticks, note: string != null ? { pitch, string, acc: true } : { pitch, acc: true } }));
+  const { score: out, added } = rewriteNotes(score, { drop: isAcc, add, start, end });
+  return { score: out, added };
 };
 
 // --- 마디 표시: 쓴 패턴과 반주 음 지문 (REHARM_PLAN.md 6장) ---
@@ -738,7 +748,7 @@ const stampAccompaniment = (score, groups, start, end) => {
 
 // [start, end)에서 시작하는 반주 음만 지움 → { score, removed }. 멜로디 비트는 반주를 넣기 전 길이로. 걸친 마디의 표시도 지움
 export const clearAccompaniment = (score, { start = 0, end = Infinity } = {}) => {
-  const { items, removed } = stripAccompaniment(score, start, end);
+  const { items, removed } = stripNotes(score, start, end, isAcc);
   if (removed === 0) return { score, removed };
   return { score: stampAccompaniment(layout(score, settle(items, start, end)), [], start, end), removed };
 };

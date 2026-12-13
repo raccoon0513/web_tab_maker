@@ -44,11 +44,12 @@ import { PIANO_LOWEST, PIANO_HIGHEST } from './lib/tutorial';
 import {
   chordsOf, chordName, chordAt, setChordAt, flattenChords, layoutChords, transposeChord, ROOT_CHOICES, NC,
   CHORD_QUANTIZE, DEFAULT_CHORD_QUANTIZE, chordUnitTicks, effectiveQuantize, halfMeasureAllowed,
-  followDelete, followDuplicate, copyChords, pasteChords, chordPitches, pitchClassOf, withBassPc,
+  followDelete, followDuplicate, copyChords, pasteChords, placedChordPitches, withBassPc,
   recognizeChord, defaultNoteName,
 } from './lib/chords';
 import { guitarShapes, shapeNotes, sameShapeNotes, shapeFromNotes, shapeFromFrets } from './lib/chordShapes';
-import { accompany, clearAccompaniment, accompanyScope, accompanySummary, followAccompaniment, followSummary, patternsFor, AUTO_PATTERN } from './lib/accompany';
+import { accompany, clearAccompaniment, accompanyScope, accompanySummary, patternsFor, AUTO_PATTERN } from './lib/accompany';
+import { followReharm, reharmFollowSummary } from './lib/reharmFollow';
 import ChordPanel, { CHORD_PANEL_WIDTH, CHORD_DRAG_TYPE } from './components/ChordPanel';
 import { keyAt, keyChanges, keyChoiceId, keyName, parseKeyId, setKeyAt } from './lib/keys';
 import { reharmCandidates, applyReharm, rangeReharmOptions } from './lib/reharm';
@@ -737,18 +738,13 @@ export default function TabEditor() {
   const chordToPanel = (c) => ({ root: c.root || chordSel.root, quality: c.quality, ...(c.bass ? { bass: c.bass } : {}) });
   // 구성음 높이 (기본형): 근음 = 지금 입력 옥타브의 C~B (아랫줄 Z 기준), 슬래시 베이스는 그 아래.
   // 악기 음역 밖이면 옥타브째 옮김
-  const chordNotePitches = (chord) => {
-    let pitches = chordPitches(chord, pitchOfKey('z') + pitchClassOf(chord.root));
-    const low = isPiano ? PIANO_LOWEST : LOWEST_PITCH;
-    const high = isPiano ? PIANO_HIGHEST : TUNING[1] + MAX_FRET;
-    while (pitches.length && Math.min(...pitches) < low) pitches = pitches.map(x => x + 12);
-    while (pitches.length && Math.max(...pitches) > high && Math.min(...pitches) - 12 >= low) pitches = pitches.map(x => x - 12);
-    return pitches;
-  };
+  const chordNotePitches = (chord) => placedChordPitches(chord, pitchOfKey('z'),
+    isPiano ? PIANO_LOWEST : LOWEST_PITCH, isPiano ? PIANO_HIGHEST : TUNING[1] + MAX_FRET);
   // pos 칸에 코드 넣기 (같은 칸의 기호는 바뀜). advance면 커서를 한 칸 뒤로, 아니면 그 칸으로
   //   "코드 표기만"이 꺼져 있으면 구성음도 넣음 (CHORD_MODE_PLAN.md 7·8장): 길이 = 퀀타이즈 한 칸,
   //   같은 순간의 음과는 붙여넣기처럼 합침(피아노는 같은 높이 하나, 기타는 빈 줄 중 가장 낮은 프렛).
   //   넣은 음은 선택해 둠 (↑↓ 반음, Shift+↑↓ 옥타브, Ctrl+↑↓ 줄, -/= 길이, Delete, Alt+↑↓ 전위)
+  //   넣은 음에는 구성음 표시 ct (REHARM_PLAN.md 14장: 손대지 않았으면 리하모니를 따라 바뀜)
   //   base = 넣을 악보(마디를 붙인 뒤 넣을 때), shape = 쓸 기타 모양(끌어 온 운지. 없으면 창에서 고른 모양)
   const placeChordAt = (pos, chord = chordSel, { advance = false, base = score, shape = null } = {}) => {
     const p = snapChordPos(pos);
@@ -766,7 +762,7 @@ export default function TabEditor() {
         }
       }
       if (!entered) entered = chordNotePitches(chord).map(pitch => ({ pitch }));
-      next = pasteAt(next, abs, { length: unit, items: [{ offset: 0, beat: { time: 0, duration: unit, notes: entered.map(n => ({ ...n })) } }] }, { isPiano });
+      next = pasteAt(next, abs, { length: unit, items: [{ offset: 0, beat: { time: 0, duration: unit, notes: entered.map(n => ({ ...n, ct: true })) } }] }, { isPiano });
     }
     let nextCursor = p;
     if (advance) {
@@ -813,7 +809,9 @@ export default function TabEditor() {
     if (!beat) return;
     const ids = new Set(selectedNotes.map(x => x.id));
     const notes = shapeNotes(sh);
-    beat.notes = [...beat.notes.filter(n => !ids.has(noteId(n)) && !(n.string != null && sh.frets[n.string] != null)), ...notes.map(n => ({ ...n }))];
+    // 바꾸는 음이 구성음(ct)이면 새 모양 음도 구성음 (모양만 바꾼 것은 손으로 고친 것으로 보지 않음)
+    const ct = beat.notes.some(n => n.ct && ids.has(noteId(n)));
+    beat.notes = [...beat.notes.filter(n => !ids.has(noteId(n)) && !(n.string != null && sh.frets[n.string] != null)), ...notes.map(n => (ct ? { ...n, ct: true } : { ...n }))];
     next = setChordAt(next, target.mIndex, target.time, withBassPc(target.symbol, sh.lowestPitch % 12));
     setScore(next);
     setSelectedNotes(collectAllNotes(next).filter(n => n.mIndex === target.mIndex && n.time === target.time
@@ -2583,32 +2581,32 @@ export default function TabEditor() {
     const c = reharmList && reharmList[i];
     if (!c || !selectedChord) return;
     if (playbackState !== 'STOPPED') handleStop();
-    // 손대지 않은 반주는 새 코드로 다시 만듦 (REHARM_PLAN.md 6장). 코드와 반주를 한 번에 바꿔 되돌리기 한 번
-    const follow = followAccompaniment(score, applyReharm(score, c), { instrument: accompInstrument });
+    // 손대지 않은 구성음·반주는 새 코드를 따라감 (REHARM_PLAN.md 13·14장). 코드와 함께 한 번에 바꿔 되돌리기 한 번
+    const follow = followReharm(score, applyReharm(score, c), { instrument: accompInstrument });
     const next = follow.score;
     setScore(next);
     const x = chordAt(next, selectedChord.mIndex, selectedChord.time);
     if (x) setChordSel(chordToPanel(x));
     const now = getAudioCtx().currentTime;
     c.seq.forEach((st, k) => chordNotePitches(st.chord).forEach(pitch => playTone(pitch, now + k * REHARM_PREVIEW_SEC, REHARM_PREVIEW_SEC + 0.1)));
-    showStatus(`코드를 바꿨습니다: ${c.text} (${c.methodName}).${followSummary(follow)}`);
+    showStatus(`코드를 바꿨습니다: ${c.text} (${c.methodName}).${reharmFollowSummary(follow)}`);
   };
   // 구간 리하모니 (REHARM_PLAN.md 12장): 기호를 고르지 않고 구간을 골랐으면 방법마다 한 줄 (구간의 코드마다 그 방법을 차례로)
   const reharmRangeList = useMemo(() => {
     if (editorMode !== 'CHORD' || isTutorialView || selectedChord || !inputRange || inputRange.end <= inputRange.start) return null;
     return rangeReharmOptions(score, { start: inputRange.start, end: inputRange.end, unit: chordQuantize });
   }, [editorMode, isTutorialView, selectedChord, inputRange, score, chordQuantize]);
-  // 적용: 되돌리기 한 번, 구간 선택은 그대로. 손대지 않은 반주는 새 코드로 다시 만듦 (REHARM_PLAN.md 6장)
+  // 적용: 되돌리기 한 번, 구간 선택은 그대로. 손대지 않은 구성음·반주는 새 코드를 따라감 (REHARM_PLAN.md 13·14장)
   const applyReharmRange = (i) => {
     const o = reharmRangeList && reharmRangeList[i];
     if (!o || o.count === 0) return;
     if (playbackState !== 'STOPPED') handleStop();
-    const follow = followAccompaniment(score, o.score, { instrument: accompInstrument });
+    const follow = followReharm(score, o.score, { instrument: accompInstrument });
     setScore(follow.score);
     const now = getAudioCtx().currentTime;
     o.seq.slice(0, REHARM_RANGE_PREVIEW_MAX).forEach((st, k) => chordNotePitches(st.chord)
       .forEach(pitch => playTone(pitch, now + k * REHARM_PREVIEW_SEC, REHARM_PREVIEW_SEC + 0.1)));
-    showStatus(`코드 ${o.count}곳을 바꿨습니다 (${o.methodName}).${followSummary(follow)}`);
+    showStatus(`코드 ${o.count}곳을 바꿨습니다 (${o.methodName}).${reharmFollowSummary(follow)}`);
   };
 
   // --- 조 (REHARM_PLAN.md 2장): 코드 창 맨 위 조 줄. 커서가 있는 마디부터 바뀜 (되돌리기 한 번) ---

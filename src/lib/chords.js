@@ -213,6 +213,15 @@ export const chordPitches = (chord, rootPitch) => {
   return pitches;
 };
 
+// 구성음 넣기의 높이 (CHORD_MODE_PLAN.md 7장): 근음 = cBase(어느 옥타브의 C) 위의 그 근음, 슬래시 베이스는 그 아래.
+//   [low, high](악기 음역) 밖이면 옥타브째 옮김. 코드 모드 "코드 표기만"을 끄고 넣을 때와 리하모니 따라 바꾸기가 같이 씀
+export const placedChordPitches = (chord, cBase, low, high) => {
+  let pitches = chordPitches(chord, cBase + pitchClassOf(chord.root));
+  while (pitches.length && Math.min(...pitches) < low) pitches = pitches.map((x) => x + 12);
+  while (pitches.length && Math.max(...pitches) > high && Math.min(...pitches) - 12 >= low) pitches = pitches.map((x) => x - 12);
+  return pitches;
+};
+
 // 작은 오선보(높은음자리표)에 그릴 음: 근음 = 4옥타브의 그 글자, 나머지는 도수대로 글자를 정해 올바른 #/b
 //   반환 [{ key: 'eb/4', acc: 'b' | '#' | 'bb' | '##' | null }] (낮은 음부터, 슬래시 코드는 베이스음이 맨 아래)
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
