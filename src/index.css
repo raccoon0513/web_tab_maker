@@ -61,7 +61,8 @@
        .chord-reharm           바꿔 볼 코드 (악보의 기호를 골랐을 때만, 그림 아래): .chord-reharm-title 제목,
                                .chord-reharm-list 목록(여섯 줄 넘으면 스크롤), .chord-reharm-item 후보 한 줄(클릭 = 적용):
                                .chord-reharm-seq 진행(.chord-reharm-new 새 코드, .chord-reharm-old 그대로인 앞뒤 코드, .chord-reharm-arrow →),
-                               .chord-reharm-method 방법 이름 (텐션, ii–V ...)
+                               .chord-reharm-method 방법 이름 (텐션, ii–V ...).
+                              구간을 골랐으면 방법마다 한 줄 + .chord-reharm-count 바뀌는 곳 수, 0곳이면 누를 수 없음(disabled, "바꿀 곳 없음")
        .chord-panel-lists      아랫줄: .chord-list 열(.chord-roots 근음, .chord-qualities 종류, .chord-shapes 기타 모양).
                                .chord-item 고르는 줄 하나(끌어서 악보에 놓기도 됨), .chord-list-empty 검색에 맞는 종류 없음,
                                .chord-shape-item 모양 하나(.chord-shape-label "5번 줄 3프렛", .chord-shape-pattern 운지 x32010)
@@ -389,6 +390,8 @@ body {
 .chord-reharm-new { font-weight: 600; }
 .chord-reharm-old, .chord-reharm-arrow { color: var(--muted); }
 .chord-reharm-method { flex: none; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.chord-reharm-count { color: var(--text); }
+.chord-reharm-item:disabled, .chord-reharm-item:disabled:hover { cursor: default; background: transparent; }
 /* 맨 아래 반주 줄: 패턴 고르기가 남는 너비를 씀 */
 .chord-accomp-row {
   flex: none;

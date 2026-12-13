@@ -123,7 +123,8 @@ const startChordDrag = (e, chord, shape) => {
 // shape = 그림에 그릴 기타 모양 (모양 열의 것이거나 악보 한 열의 운지), shapes = 모양 열 (피아노는 null)
 // accomp = { pattern, onPattern, onMake, onClear, rangeLabel: '선택 구간' | '곡 전체', hasChords, accNotes } (반주 줄, 없으면 줄을 안 그림)
 // keyRow = { value: 'same' | 'G:major', prev: 앞 마디까지의 조(없으면 null), measure: 커서 마디 번호(1부터), onChange } (조 줄)
-// reharm = { items: reharm.js 후보 목록, onApply(i) } (바꿔 볼 코드 칸, 기호를 고르지 않았으면 null)
+// reharm = { items: reharm.js 후보 목록, onApply(i), range? } (바꿔 볼 코드 칸, 기호도 구간도 고르지 않았으면 null)
+//   range: 구간 목록 (rangeReharmOptions, 방법마다 한 줄 + 바뀌는 곳 수, 0곳이면 누를 수 없음)
 export default function ChordPanel({
   chord, theme, symbolOnly, onToggleSymbolOnly, onPickRoot, onPickQuality, onSearchChord, onSubmit, selectedSymbol,
   quantize, shapes, shape, onPickShape, accomp, keyRow, reharm,
@@ -154,7 +155,7 @@ export default function ChordPanel({
   };
   // 바꿔 볼 코드 목록 안의 키: 악보 쪽 키(↑↓ 반음 옮기기, Enter 넣기, Esc 풀기)로 넘기지 않음
   const onReharmKeyDown = (e) => {
-    const items = [...e.currentTarget.querySelectorAll('.chord-reharm-item')];
+    const items = [...e.currentTarget.querySelectorAll('.chord-reharm-item:not(:disabled)')];
     const at = items.indexOf(document.activeElement);
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
@@ -165,7 +166,7 @@ export default function ChordPanel({
     } else if (e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();
-      if (at >= 0) reharm.onApply(at);
+      if (at >= 0) reharm.onApply(Number(items[at].dataset.index));
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -232,7 +233,9 @@ export default function ChordPanel({
           <div className="chord-reharm-list">
             {reharm.items.length === 0 && <div className="chord-list-empty">바꿔 볼 코드 없음</div>}
             {reharm.items.map((c, i) => (
-              <button key={`${c.method}:${c.text}`} className="chord-item chord-reharm-item" data-index={i} onClick={() => reharm.onApply(i)}>
+              <button key={`${c.method}:${c.text}`} className="chord-item chord-reharm-item" data-index={i} onClick={() => reharm.onApply(i)}
+                disabled={reharm.range && c.count === 0} title={reharm.range && c.count > 0 ? c.text : undefined}>
+                {reharm.range && c.count === 0 ? <span className="chord-reharm-seq chord-reharm-old">바꿀 곳 없음</span> : (
                 <span className="chord-reharm-seq">
                   {c.seq.map((s, k) => (
                     <span key={k}>
@@ -240,8 +243,10 @@ export default function ChordPanel({
                       <span className={s.isNew ? 'chord-reharm-new' : 'chord-reharm-old'}>{s.name}</span>
                     </span>
                   ))}
+                </span>)}
+                <span className="chord-reharm-method">
+                  {c.methodName}{reharm.range && c.count > 0 && <span className="chord-reharm-count"> {c.count}곳</span>}
                 </span>
-                <span className="chord-reharm-method">{c.methodName}</span>
               </button>
             ))}
           </div>

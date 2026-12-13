@@ -197,4 +197,55 @@ mel = song(bar([ch('C', 'maj')], [{ time: 0, duration: 48, tieId: 't', notes: [{
 assert.equal(R.melodyOf(mel).length, 1);
 assert.equal(at(cands(mel, 0), 'tension', 'CM7'), undefined);
 
+// --- 구간 리하모니 (12장) ---
+// C장조 C | Am | F | G | C (한 마디씩)
+const prog = song(bar([ch('C', 'maj')], [], { key: C_MAJOR }), bar([ch('A', 'm')]), bar([ch('F', 'maj')]), bar([ch('G', 'maj')]), bar([ch('C', 'maj')]));
+const names = (score) => flattenChords(score).map((it) => `${it.abs}:${chordName(it.chord)}`);
+const opts = (score, start, end, unit = 'measure') => R.rangeReharmOptions(score, { start, end, unit });
+const opt = (list, method) => list.find((o) => o.method === method);
+assert.deepEqual(R.RANGE_METHODS, ['tension', 'secondary', 'iiV', 'tritone', 'passingDim']);
+let ro = opts(prog, 0, 960, 'half');
+assert.deepEqual(ro.map((o) => o.method), R.RANGE_METHODS, '방법마다 한 줄 (대리·차용·도미넌트로는 없음)');
+assert.deepEqual(ro.map((o) => o.methodName), ['텐션', '세컨더리 도미넌트', 'ii–V', '트라이톤', '경과 dim']);
+// 텐션: 코드마다 맨 앞 후보 (멜로디가 없으면 표 순서)
+assert.equal(opt(ro, 'tension').count, 5);
+assert.equal(opt(ro, 'tension').text, 'CM7 → Am7 → FM7 → G7 → CM7');
+assert.deepEqual(opt(ro, 'tension').seq.map((x) => x.isNew), [true, true, true, true, true]);
+// 세컨더리: 앞 코드의 뒤 반에 끼움. 첫 코드는 앞(구간 밖)이 없어서 건너뜀, 원래 코드는 그대로
+const sec = opt(ro, 'secondary');
+assert.equal(sec.count, 4);
+assert.equal(sec.text, 'C → E7 → Am → C7 → F → D7 → G → G7 → C');
+assert.deepEqual(names(sec.score), ['0:C', '96:E7', '192:Am', '288:C7', '384:F', '480:D7', '576:G', '672:G7', '768:C']);
+assert.deepEqual(sec.seq.filter((x) => x.isNew).map((x) => x.name), ['E7', 'C7', 'D7', 'G7']);
+// ii–V: 반 마디 칸이면 두 칸이 앞 코드를 다 차지해서(원래 코드가 사라짐) 없음, 박 칸이면 나옴
+assert.equal(opt(ro, 'iiV').count, 0);
+assert.equal(opt(ro, 'iiV').text, 'C → Am → F → G → C', '바뀌는 곳이 없으면 원래 진행');
+assert.equal(opt(opts(prog, 0, 960, 'beat'), 'iiV').text, 'C → Bm7(b5) → E7 → Am → Gm7 → C7 → F → Am7 → D7 → G → Dm7 → G7 → C');
+// 트라이톤: 도미넌트(7)만 바꿈. 3화음뿐이면 0곳, 세컨더리를 적용한 뒤면 E7 → Bb7 등
+assert.equal(opt(ro, 'tritone').count, 0);
+const tri = opt(opts(sec.score, 0, 960, 'half'), 'tritone');
+assert.equal(tri.count, 4);
+assert.equal(tri.text, 'C → Bb7 → Am → Gb7 → F → Ab7 → G → Db7 → C');
+// 경과 dim: 근음이 온음 위·아래인 F → G 사이에만
+assert.equal(opt(ro, 'passingDim').text, 'C → Am → F → F#dim7 → G → C');
+// 구간 밖은 그대로: 2~3마디(192~576)만이면 Am, F만 바뀜 (Am 앞 C는 구간 밖이라 E7 없음)
+ro = opts(prog, 192, 576, 'half');
+assert.equal(opt(ro, 'tension').text, 'Am7 → FM7');
+assert.equal(opt(ro, 'secondary').text, 'Am → C7 → F');
+assert.deepEqual(names(opt(ro, 'tension').score), ['0:C', '192:Am7', '384:FM7', '576:G', '768:C']);
+// 구간 끝을 넘는 경과 dim은 없음 (F 끝 = 576이 구간 끝이면 F#dim7은 480, 안이라 됨 / 구간이 F 앞 반만이면 없음)
+assert.equal(opt(opts(prog, 384, 480, 'half'), 'passingDim').count, 0);
+// 멜로디: 부딪히는 곳은 건너뜀. C 위에 B 온음표면 C7(세컨더리 → F)은 빠짐
+const melProg = song(bar([ch('C', 'maj')], [note(0, 192, 71)], { key: C_MAJOR }), bar([ch('F', 'maj')]));
+assert.equal(opt(opts(melProg, 0, 384, 'half'), 'secondary').count, 0);
+// N.C.는 건너뜀, 원래 악보는 그대로
+const withNc = song(bar([ch('C', 'maj')], [], { key: C_MAJOR }), bar([{ time: 0, quality: 'NC' }]), bar([ch('F', 'maj')]));
+assert.equal(opt(opts(withNc, 0, 576), 'tension').text, 'CM7 → N.C. → FM7');
+assert.deepEqual(names(withNc), ['0:C', '192:N.C.', '384:F']);
+// 같은 방법을 거듭: 텐션 → 9th → 더 없음 (0곳)
+const t1 = opt(opts(prog, 0, 960), 'tension').score;
+const t2 = opt(opts(t1, 0, 960), 'tension');
+assert.equal(t2.text, 'CM9 → Am9 → FM9 → G9 → CM9');
+assert.equal(opt(opts(t2.score, 0, 960), 'tension').count, 0);
+
 console.log('reharm: all tests passed');

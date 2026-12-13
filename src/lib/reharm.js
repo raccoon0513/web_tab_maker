@@ -10,7 +10,10 @@
 //     뒤에 끼우기 = X 끝의 칸 하나
 //   - seq: 목록에 보일 진행 (새 코드는 isNew), text = 'Dm7 → G7 → C'
 //   - fit: 멜로디와 맞는 정도 (클수록 잘 맞음, 멜로디가 없으면 0)
+//   - replacesPrev: 앞에 끼우는 코드가 P를 다 차지함 (P가 없어짐)
 // 적용은 applyReharm (되돌리기·소리·고른 기호는 화면 단계에서)
+//
+// 구간 리하모니 (REHARM_PLAN.md 12장): rangeReharmOptions = 구간의 코드마다 한 방법을 앞에서부터 적용한 결과를 방법마다 (RANGE_METHODS)
 
 import { buildMeasureStarts, fromAbs, timeSigAt, beatUnitTicks } from './scoreModel.js';
 import {
@@ -291,7 +294,8 @@ const unitAt = (score, abs, unit) => chordUnitTicks(timeSigAt(score, fromAbs(sco
 
 // 고른 코드(mIndex, time)의 후보 목록. unit = 칸 ('measure' | 'half' | 'beat' | 'halfbeat')
 //   조는 고른 코드가 있는 마디의 조 (keyAt). 조가 없으면 조가 필요 없는 방법만
-export const reharmCandidates = (score, { mIndex, time, unit = 'measure' }) => {
+//   melody: 미리 읽은 멜로디 (melodyOf, 코드만 바꾸는 동안은 같아서 구간 리하모니가 한 번만 읽음)
+export const reharmCandidates = (score, { mIndex, time, unit = 'measure', melody: melodyIn = null }) => {
   const starts = buildMeasureStarts(score);
   if (mIndex >= score.length) return [];
   const ctx = contextAt(score, starts[mIndex] + time);
@@ -315,6 +319,7 @@ export const reharmCandidates = (score, { mIndex, time, unit = 'measure' }) => {
       method,
       placements: chords.map((chord, k) => ({ abs: from + k * step, chord })),
       seq: [...chords.map((chord) => ({ chord, isNew: true })), { chord: x, isNew: false }],
+      replacesPrev: from === p.abs,
     });
   };
 
@@ -352,7 +357,7 @@ export const reharmCandidates = (score, { mIndex, time, unit = 'measure' }) => {
     return name;
   };
   const seen = new Set();
-  const melody = melodyOf(score);
+  const melody = melodyIn || melodyOf(score);
   const out = [];
   raw.forEach((c) => {
     if (c.placements.every((pl) => soundingAt(pl.abs) === chordName(pl.chord))) return;
@@ -383,6 +388,7 @@ export const reharmCandidates = (score, { mIndex, time, unit = 'measure' }) => {
       seq,
       text: seq.map((s) => s.name).join(' → '),
       fit: lenSum > 0 ? fitSum / lenSum : 0,
+      replacesPrev: !!c.replacesPrev,
     });
   });
   // 표 순서 → 맞는 정도 순 (같으면 만든 순서)
@@ -400,4 +406,46 @@ export const applyReharm = (score, candidate) => {
     ...candidate.placements.map((pl) => ({ abs: pl.abs, chord: { ...pl.chord } })),
   ];
   return layoutChords(score, items);
+};
+
+// --- 구간 리하모니 (REHARM_PLAN.md 12장) ---
+
+// 구간에 한 번에 쓰는 방법. 대리·차용·도미넌트로는 곡이 너무 달라져서 코드 하나씩 고를 때만
+export const RANGE_METHODS = ['tension', 'secondary', 'iiV', 'tritone', 'passingDim'];
+
+// 구간 [start, end)에서 시작하는 코드마다 method를 앞에서부터 차례로 적용: { score, count }
+//   코드마다 그 방법의 후보 중 맨 앞(멜로디와 가장 잘 맞는 것) 하나. 멜로디와 부딪혀 후보가 없으면 건너뜀
+//   끼우는 코드는 구간 안에만, 앞 코드를 다 차지하지 않을 때만 (원래 코드가 사라지지 않게)
+//   트라이톤은 도미넌트를 바꾸기만 (끼우지 않음)
+export const reharmRange = (score, { start, end, unit = 'measure', method, melody = null }) => {
+  const mel = melody || melodyOf(score);
+  const targets = flattenChords(score)
+    .filter((it) => it.abs >= start && it.abs < end && it.chord.quality !== NC)
+    .map((it) => it.abs);
+  let cur = score;
+  let count = 0;
+  targets.forEach((abs) => {
+    const pos = fromAbs(cur, abs);
+    const pick = reharmCandidates(cur, { mIndex: pos.mIndex, time: pos.time, unit, melody: mel }).find((c) => c.method === method
+      && !c.replacesPrev
+      && c.placements.every((pl) => pl.abs >= start && pl.abs < end)
+      && (method !== 'tritone' || c.placements.every((pl) => pl.abs === abs)));
+    if (!pick) return;
+    cur = applyReharm(cur, pick);
+    count += 1;
+  });
+  return { score: cur, count };
+};
+
+// 구간 목록: 방법마다 { method, methodName, count(바뀌는 곳), score(적용한 악보), seq(구간의 진행, 새 코드는 isNew), text }
+export const rangeReharmOptions = (score, { start, end, unit = 'measure' }) => {
+  const melody = melodyOf(score);
+  const before = new Map(flattenChords(score).map((it) => [it.abs, chordName(it.chord)]));
+  return RANGE_METHODS.map((method) => {
+    const r = reharmRange(score, { start, end, unit, method, melody });
+    const seq = flattenChords(r.score)
+      .filter((it) => it.abs >= start && it.abs < end)
+      .map((it) => ({ name: chordName(it.chord), isNew: before.get(it.abs) !== chordName(it.chord), chord: it.chord }));
+    return { method, methodName: METHOD_NAME[method], count: r.count, score: r.score, seq, text: seq.map((x) => x.name).join(' → ') };
+  });
 };

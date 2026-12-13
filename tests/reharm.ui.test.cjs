@@ -2,6 +2,7 @@
 // 리하모니 2단계 (REHARM_PLAN.md 7장): 코드 모드에서 기호를 고르면 코드 창에 "바꿔 볼 코드" 목록.
 // 자리(그림 아래, 근음·종류 열 위), 진행 + 방법 이름, 퀀타이즈 칸에 따라 ii–V, 클릭 = 적용(소리, 알림, 고른 기호 그대로),
 // 되돌리기 한 번, 목록 안 키(↑↓ Enter Esc가 악보 쪽으로 넘어가지 않음), 후보 없음, 밝은·어두운 화면
+// 구간 리하모니 (12장): 구간을 고르면 방법마다 한 줄 + 바뀌는 곳 수, 0곳은 누를 수 없음, 적용(되돌리기 한 번, 구간 그대로), 반주 만들기와 이어 쓰기
 const { BASE_URL, output } = require('./support/env.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
@@ -49,6 +50,7 @@ const assert = require('assert');
     const el = document.activeElement;
     return el && el.classList.contains('chord-reharm-item') ? Number(el.dataset.index) : el.tagName;
   });
+  const pos = async () => (await page.textContent('.statusbar')).match(/위치\s*(\d+마디 [\d.]+박)/)[1];
   const key = async (k) => { await page.keyboard.press(k); await page.waitForTimeout(60); };
 
   // 기호를 고르지 않았으면 목록 칸이 없음
@@ -141,6 +143,89 @@ const assert = require('assert');
   await page.click('button[title="밝은 화면으로"]');
   await key('a');
   assert.equal(await page.locator('.chord-reharm').count(), 0);
+
+  // --- 구간 리하모니: 기호 대신 구간(1~4마디)을 고름 ---
+  await page.evaluate((d) => localStorage.setItem('tabEditorScore', JSON.stringify(d)), { version: 4, bpm: 100, instrument: 'piano', measures });
+  await page.reload(); await page.waitForTimeout(300);
+  await page.click('body', { position: { x: 5, y: 5 } });
+  await key('a');
+  await page.click('.chord-quantize button[data-unit="measure"]'); await page.waitForTimeout(80);
+  assert.equal(await pos(), '1마디 1박');
+  assert.equal(await page.locator('.chord-reharm').count(), 0, '구간도 기호도 없음');
+  // Shift+→ 세 번 = 시작 마디 + 세 마디 = 1~4마디
+  for (let i = 0; i < 3; i++) await key('Shift+ArrowRight');
+  assert.ok((await page.textContent('.statusbar')).includes('선택 16박'));
+  assert.equal(await page.locator('.chord-reharm').count(), 1);
+  // 방법마다 한 줄 (대리·차용·도미넌트로는 없음). 마디 칸이면 끼울 자리가 없어 넷은 "바꿀 곳 없음"(누를 수 없음)
+  assert.deepEqual(await rows(), [
+    ['FM7 → CM7 → Dm7 → G7', '텐션 4곳'],
+    ['바꿀 곳 없음', '세컨더리 도미넌트'],
+    ['바꿀 곳 없음', 'ii–V'],
+    ['바꿀 곳 없음', '트라이톤'],
+    ['바꿀 곳 없음', '경과 dim'],
+  ]);
+  assert.deepEqual(await page.$$eval('.chord-reharm-item', es => es.map(e => e.disabled)), [false, true, true, true, true]);
+  // 반 마디 칸: 세컨더리 3곳, 경과 dim 1곳 (구간은 그대로)
+  await page.click('.chord-quantize button[data-unit="half"]'); await page.waitForTimeout(100);
+  assert.ok((await page.textContent('.statusbar')).includes('선택 16박'));
+  assert.deepEqual((await rows()).map(r => r[1]), ['텐션 4곳', '세컨더리 도미넌트 3곳', 'ii–V', '트라이톤', '경과 dim 1곳']);
+  const secRow = page.locator('.chord-reharm-item', { hasText: '세컨더리' });
+  assert.equal(await secRow.locator('.chord-reharm-seq').textContent(), 'F → G7 → C → A7 → Dm → D7 → G');
+  assert.equal(await secRow.getAttribute('title'), 'F → G7 → C → A7 → Dm → D7 → G', '잘린 진행은 title로');
+  assert.deepEqual(await secRow.locator('.chord-reharm-new').allTextContents(), ['G7', 'A7', 'D7']);
+  await page.screenshot({ path: output('reharm_range_light.png') });
+
+  // 클릭 = 적용: 끼운 코드 셋, 알림, 구간 그대로, 진행을 소리로 (코드 일곱, 0.45초 간격), 다시 계산한 목록
+  await page.evaluate(() => { window.__starts = []; });
+  await secRow.click(); await page.waitForTimeout(150);
+  assert.deepEqual(await symbols(), ['F', 'G7', 'C', 'A7', 'Dm', 'D7', 'G', 'N.C.']);
+  assert.equal(await status(), '코드 3곳을 바꿨습니다 (세컨더리 도미넌트).');
+  assert.ok((await page.textContent('.statusbar')).includes('선택 16박'), '구간은 그대로');
+  const rangeStarts = await page.evaluate(() => window.__starts);
+  assert.equal(new Set(rangeStarts.map(t => t.toFixed(3))).size, 7, JSON.stringify(rangeStarts));
+  assert.deepEqual((await rows()).map(r => r[1]).slice(0, 2), ['텐션 7곳', '세컨더리 도미넌트']);
+  // 이어서 반주 만들기 = 그 구간만, 새 코드로 (2마디 뒤 반 A7의 C#이 반주에)
+  await page.click('.chord-accomp-row button:text-is("만들기")'); await page.waitForTimeout(150);
+  const acc = await page.evaluate(() => JSON.parse(localStorage.getItem('tabEditorScore')).measures
+    .map(m => m.beats.flatMap(b => b.notes.filter(n => n.acc).map(n => ({ t: b.time, pc: n.pitch % 12 })))));
+  assert.ok(acc.slice(0, 4).every(a => a.length > 0), '1~4마디 반주');
+  assert.equal(acc[4].length, 0, '구간 밖(N.C.)은 없음');
+  assert.ok(acc[1].some(a => a.t >= 96 && a.pc === 1), 'A7의 C#');
+  // 되돌리기: 반주 한 번, 리하모니 한 번
+  await key('Control+z');
+  assert.ok((await page.evaluate(() => JSON.parse(localStorage.getItem('tabEditorScore')).measures.every(m => m.beats.every(b => b.notes.every(n => !n.acc))))));
+  assert.deepEqual(await symbols(), ['F', 'G7', 'C', 'A7', 'Dm', 'D7', 'G', 'N.C.']);
+  await key('Control+z');
+  assert.deepEqual(await symbols(), ['F', 'C', 'Dm', 'G', 'N.C.']);
+  // 되돌리면 구간은 풀림 (다른 편집과 같음) → 다시 고름
+  assert.equal(await page.locator('.chord-reharm').count(), 0);
+  for (let i = 0; i < 12 && await pos() !== '1마디 1박'; i++) await key('ArrowLeft');
+  assert.equal(await pos(), '1마디 1박');
+  // 반 마디 칸: 시작 칸 + 일곱 칸 = 1~4마디
+  for (let i = 0; i < 7; i++) await key('Shift+ArrowRight');
+  assert.ok((await page.textContent('.statusbar')).includes('선택 16박'));
+
+  // 목록 안 키: 누를 수 없는 줄은 건너뜀 (텐션 → 세컨더리 → 경과 dim), Enter = 적용
+  await page.focus('.chord-reharm-item[data-index="0"]');
+  await key('ArrowDown');
+  assert.equal(await active(), 1);
+  await key('ArrowDown');
+  assert.equal(await active(), 4);
+  await key('ArrowDown');
+  assert.equal(await active(), 4, '끝에서 멈춤');
+  await key('Enter');
+  assert.deepEqual(await symbols(), ['F', 'C', 'C#dim7', 'Dm', 'G', 'N.C.']);
+  assert.equal(await status(), '코드 1곳을 바꿨습니다 (경과 dim).');
+  // 어두운 화면 (경과 dim을 적용한 뒤의 구간 목록)
+  await page.click('button[title="어두운 화면으로"]'); await page.waitForTimeout(100);
+  await page.screenshot({ path: output('reharm_range_dark.png') });
+  await page.click('button[title="밝은 화면으로"]');
+  // Esc = 구간 풀기 → 목록 칸도 없음
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await key('Escape');
+  assert.equal(await page.locator('.chord-reharm').count(), 0);
+  await key('Control+z');
+  assert.deepEqual(await symbols(), ['F', 'C', 'Dm', 'G', 'N.C.']);
 
   assert.deepEqual(errs, []);
   console.log('reharm ui ok');

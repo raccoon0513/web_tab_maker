@@ -41,7 +41,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/index.css` | 모든 스타일. 맨 위에 **화면 목차**(어느 부분 = 어느 클래스), 테마 색 변수 |
 | `src/lib/scoreModel.js` | 악보 데이터 형식, 저장/불러오기, 옛 형식 변환, 시간(tick) 계산 |
 | `src/lib/chords.js` | 코드 기호: 근음·종류 표(`ROOT_CHOICES`, `QUALITIES`), 이름 쓰기·읽기(`chordName`, `parseChordName`), 구성음, 반음 옮기기, 악보 안의 자리(`setChordAt`, `flattenChords`, `layoutChords`), 음에서 코드 알아보기(`recognizeChord`) |
-| `src/lib/reharm.js` | 리하모니 계산 (`REHARM_PLAN.md` 3~5장, 10장): 고른 코드의 후보 `reharmCandidates`(텐션·대리·차용·세컨더리·도미넌트로·ii–V·트라이톤·경과 dim, 끼워 넣기 시간, 멜로디 검사), 적용 `applyReharm`, 조 안 자리 `degreeOf`, 멜로디 음 분류 `classifyNote` |
+| `src/lib/reharm.js` | 리하모니 계산 (`REHARM_PLAN.md` 3~5장, 10장): 고른 코드의 후보 `reharmCandidates`(텐션·대리·차용·세컨더리·도미넌트로·ii–V·트라이톤·경과 dim, 끼워 넣기 시간, 멜로디 검사), 적용 `applyReharm`, 구간 리하모니 `rangeReharmOptions`·`reharmRange`(12장), 조 안 자리 `degreeOf`, 멜로디 음 분류 `classifyNote` |
 | `src/lib/keys.js` | 조 (`REHARM_PLAN.md` 2장): 마디의 `key`, 코드 창 조 목록(`MAJOR_TONICS`, `MINOR_TONICS`), 이름(`keyName`), 마디의 조 `keyAt`, 조가 바뀌는 마디 `keyChanges`, 조 바꾸기 `setKeyAt`(앞과 같은 조는 지움) |
 | `src/lib/guitar.js` | 기타 지식: 튜닝, 프렛 계산, `noteId`, `playableOn`, 입력할 때 줄 고르기 `lowestFretString` |
 | `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기, 음 하나 넣기 `addNoteAt`(마이크) |
@@ -296,6 +296,8 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
   한 줄 = 진행(새 코드 굵게) + 방법 이름 (텐션, 대리, 차용, 세컨더리 도미넌트, 도미넌트로, ii–V, 트라이톤, 경과 dim). 칸 = 창의 퀀타이즈.
   대리·차용은 조가 정해진 곳에서만. 멜로디(반주 음 아닌 음)와 부딪히는 후보는 뺌. 클릭 = 적용(되돌리기 한 번, 진행을 0.45초씩 들려줌,
   고른 기호 그대로). Tab으로 목록에 들어가면 ↑↓·Enter·Esc가 목록 안에서만. 계산은 `reharm.js`.
+  **구간 리하모니** (기획 12장): 기호 대신 구간을 고르면 방법마다 한 줄(텐션, 세컨더리 도미넌트, ii–V, 트라이톤, 경과 dim + "N곳",
+  0곳은 누를 수 없음). 클릭 = 구간의 코드마다 그 방법을 앞에서부터 적용(되돌리기 한 번, 구간 그대로라 바로 반주 "만들기"로 그 구간 반주).
   손대지 않은 구성음·반주가 따라 바뀌는 것은 3단계 (아직).
 - 악보: 조가 바뀌는 마디의 마디 번호 오른쪽에 조 이름(`.key-label`, 11px, 색 `--key-text` 초록). 마디 번호보다 3px 위
   (줄 첫 마디의 높은음자리표 꼭대기에 닿지 않게, 화면 테스트가 픽셀로 확인). 모든 모드·보기에서 보임. 조표(#·b 묶음)는 그리지 않음.
@@ -407,4 +409,7 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
 8. **코드 리하모니제이션 (진행 중, 2026-12-08 사용자 결정 "A안")**: 실용음악 지식으로 코드를 바꿔 볼 후보를 코드 창에서 추천.
    기획 `REHARM_PLAN.md` (정한 것: 코드 창 안 목록(A안), 코드 사이에 끼워 넣기(ii-V-I 등), 조는 사용자가 정하고 중간에 바꿈,
    손대지 않은 반주·구성음은 리하모니를 따라 바뀜). 0단계(조), 1단계(계산 `src/lib/reharm.js`, 기획 10장), 2단계(코드 창 "바꿔 볼 코드" 목록, 기획 11장) 끝남 (2026-12-13).
+   구간 리하모니(기획 12장)도 끝남 (2026-12-13).
    다음 3단계(구성음 `ct` 표시, 반주 패턴·지문 저장, 손대지 않은 구성음·반주가 따라 바뀜, 기획 6장).
+9. **추후 개선 (2026-12-13 사용자 메모)**: 코드 모드에서 반주법(패턴)을 여러 개 만들어 두고, 코드에 맞게 악보로 끌어다 넣는 기능.
+   "구간을 정해서 반주 만들기"는 이미 됨 (반주 줄 "만들기"가 선택 구간을 따름).
