@@ -29,11 +29,6 @@
          .source-panel           원곡(MIDI) 패널: .source-head 위 줄, .source-tracks 트랙 표
                                  (.source-stat = 템포·박자·길이 정보, .source-convert = 피아노 / 기타 악보로 변환 버튼)
                                  .source-options 기타 변환 옵션 줄 (.source-options-title "기타 변환", .source-option 선택 상자 하나)
-                                 .source-audio 원곡 소리 줄 (.source-audio-open "원곡 소리 열기", .source-audio-name 파일 이름·길이,
-                                 .source-audio-missing 새로고침 뒤 다시 열 파일, .source-audio-busy 읽는 중,
-                                 .source-audio-sync 맞춤 정보 박 수, .source-audio-offset 맞춤 조정 입력칸,
-                                 .source-audio-error 못 연 이유 (줄 맨 아래 한 줄). 같이 재생·볼륨은 .source-option)
-         .tutorial-audio         튜토 위의 원곡 소리 줄 (안은 .source-audio와 같음, 원곡이 있을 때만)
          .cache-warning          저장 공간 부족 경고
          .score-paper            악보 종이
            .score-line             악보 한 줄
@@ -290,14 +285,6 @@ body {
   margin-bottom: 16px;
 }
 .tutorial-view canvas { display: block; }
-/* 튜토 위의 "원곡 소리" 줄 (원곡이 있을 때): 원곡 패널과 같은 테두리. 그만큼 튜토 높이를 줄여 상태 줄 위에 맞춤 */
-.tutorial-audio {
-  margin-bottom: 12px;
-  background: var(--page);
-  border: 1px solid var(--line);
-}
-.tutorial-audio .source-audio { border-bottom: 0; }
-.main-column:has(.tutorial-audio) .tutorial-view { height: clamp(360px, calc(100vh - 226px), 860px); }
 
 .score-line {
   position: relative;
@@ -510,26 +497,6 @@ body {
 .source-options-title { color: var(--text); font-weight: 600; }
 .source-option { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .source-option select:disabled { opacity: 0.45; }
-
-/* 원곡 소리 줄 (기타 변환 옵션 줄 아래): 원곡 같이 재생 */
-.source-audio {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 12px;
-}
-.source-audio .source-audio-open { height: 22px; font-size: 12px; color: var(--accent); font-weight: 600; }
-.source-audio-name b { color: var(--text); font-weight: 600; }
-.source-audio-missing { color: var(--play); }
-.source-audio-busy { color: var(--accent); }
-.source-audio-error { flex-basis: 100%; color: var(--play); }
-.source-audio-offset { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
-.source-audio input[type='checkbox'] { accent-color: var(--accent); margin: 0; }
-.source-audio .source-option:has(input:disabled) { opacity: 0.45; }
 
 .source-tracks { width: 100%; border-collapse: collapse; }
 .source-tracks th, .source-tracks td { padding: 5px 12px; text-align: left; border-bottom: 1px solid var(--chrome-2); }

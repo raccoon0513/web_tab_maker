@@ -29,6 +29,8 @@ const read = page => page.evaluate(() => JSON.parse(localStorage.getItem('tabEdi
   assert.equal(await page.$eval('.source-tracks tbody tr:first-child td:last-child', e => e.classList.contains('over')), true);
   const head = await page.$eval('.source-head', e => e.textContent);
   assert.ok(head.includes('템포 100 (1번 바뀜)') && head.includes('박자 3/4') && head.includes('길이 4마디'), head);
+  // 원곡 같이 재생은 뺐음 (2026-12-13, 정적 사이트만): 원곡 소리 줄 없음
+  assert.equal(await page.locator('.source-audio').count(), 0, 'no original audio row');
 
   // 2) 새로고침해도 남아 있음
   await page.reload(); await page.waitForTimeout(150);

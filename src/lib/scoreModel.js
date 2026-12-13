@@ -181,6 +181,8 @@ export const isValidSource = (s) =>
   !!s && typeof s === 'object' && Array.isArray(s.tracks) && s.tracks.every((t) => t && Array.isArray(t.notes))
   && Array.isArray(s.tempos) && Array.isArray(s.timeSignatures);
 
+const withoutSync = (source) => { const out = { ...source }; delete out.sync; return out; };
+
 // 캐시나 JSON 파일에서 읽은 데이터를 현재 형식으로 변환.
 // 반환: { measures, bpm(없으면 null), source(없으면 null) } / 알 수 없는 형식이면 null
 export const loadScoreData = (raw) => {
@@ -200,7 +202,8 @@ export const loadScoreData = (raw) => {
 
   measures = normalizeMeasures(measures);
   if (measures.length === 0) measures = createEmptyScore();
-  const source = raw && isValidSource(raw.source) ? raw.source : null;
+  // 예전 "원곡 같이 재생"의 맞춤 정보(source.sync)는 기능을 뺐으므로(2026-12-13) 버림
+  const source = raw && isValidSource(raw.source) ? withoutSync(raw.source) : null;
   const instrument = raw && INSTRUMENTS.includes(raw.instrument) ? raw.instrument : 'guitar';
   return { measures, bpm, source, instrument };
 };

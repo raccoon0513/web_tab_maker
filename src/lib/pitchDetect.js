@@ -251,7 +251,7 @@ export const detectNotes = (samples, inputRate, { chunk = 128, tracker: trackerO
 // --- 5. 악보 칸 맞추기 ---
 // note { start, end, pitch } (초, 녹음 시계) → { abs, ticks, pitch } 또는 null (녹음 시작 전)
 //   originAbs: 녹음 시작(카운트인 끝) 악보 위치(tick), step: 칸 (tick, 상태 줄 "길이")
-//   시계: tickAt(초) → 그 순간의 악보 위치(tick, 소수)를 주면 그것으로 (원곡 박을 따라가는 녹음),
+//   시계: tickAt(초) → 그 순간의 악보 위치(tick, 소수)를 주면 그것으로 (앱의 녹음이 씀),
 //         없으면 originSec(녹음 시작 시각) + secondsPerTick (고정 BPM)
 //   latencySec: 마이크·장치 지연 (소리가 실제보다 이만큼 늦게 들어옴)
 // 시작과 끝을 각각 칸에 맞춤 (끝도 맞춰서 다음 음과 겹치지 않음). 길이는 적어도 한 칸
