@@ -30,7 +30,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 ```
 
 - 배포는 커밋·push로 되지 않는다. GitHub Actions 없음, `npm run deploy`만 사이트를 바꾼다.
-- 작업 브랜치: `week1-midi-import` (`main`보다 앞서 있음).
+- 작업 브랜치: `week1-midi-import`. 2026-12-13 마무리 정리 때 `main`을 이 브랜치까지 따라붙임(fast-forward, 저장소 첫 화면에 최종본이 보이게).
 - `planning.md`, `Claude outputs/`는 `.gitignore`에 있다 (사용자 메모, 예전 작업 결과물).
 
 ## 파일 지도

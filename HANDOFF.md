@@ -18,6 +18,7 @@ npm run dev     # 개발 서버 (http://localhost:5173/web_tab_maker/)
 ```
 
 - 이미 받은 폴더가 있으면 `git checkout week1-midi-import` 후 `git pull`만.
+- `main`도 2026-12-13 마무리 정리 때 이 브랜치까지 따라붙였다 (fast-forward). 저장소 첫 화면(main)에 최종본과 새 README가 보인다.
 - `npm test`는 포트 4174를 쓴다. 다른 프로그램이 쓰고 있으면 실패한다.
 - 윈도우에서 커밋할 때 나오는 `LF will be replaced by CRLF` 경고는 무시해도 된다.
 
