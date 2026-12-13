@@ -22,6 +22,7 @@ import {
   playTone, playPercussiveMute, playMetronomeClick, releaseVoice,
   setToneMode, TONE_BASIC, TONE_PLUCK, setPluckBrightness, DEFAULT_PLUCK_BRIGHTNESS,
   setEq, DEFAULT_EQ, EQ_MIN_DB, EQ_MAX_DB,
+  setReverb, clampReverb, DEFAULT_REVERB, REVERB_MAX,
   clampRecordLatency,
 } from './lib/audio';
 import {
@@ -66,6 +67,7 @@ const STRUM_STEP_SEC = 0.012;     // 줄 사이 간격
 const STRUM_MAX_RATIO = 0.4;      // 전체 스트럼이 음 길이의 이 비율을 넘지 않게 (빠른 패시지 보호)
 const TONE_STORAGE_KEY = 'tabEditorTone';
 const BRIGHTNESS_STORAGE_KEY = 'tabEditorToneBrightness';
+const REVERB_STORAGE_KEY = 'tabEditorReverb';
 const EQ_STORAGE_KEY = 'tabEditorEq';
 
 const THEME_STORAGE_KEY = 'tabEditorTheme';
@@ -150,6 +152,14 @@ const loadAccompPattern = (inst) => {
     if (patternsFor(inst).some(p => p.id === saved)) return saved;
   } catch { /* 저장된 값 없음 */ }
   return AUTO_PATTERN;
+};
+
+const loadReverb = () => {
+  try {
+    const saved = localStorage.getItem(REVERB_STORAGE_KEY);
+    if (saved !== null) return clampReverb(saved);
+  } catch { /* 저장된 값 없음 */ }
+  return DEFAULT_REVERB;
 };
 
 const loadEq = () => {
@@ -259,9 +269,11 @@ const DOT_GLYPH = '\uE1E7';
 
 // 회전 노브: 위아래로 드래그해서 값 변경, 더블클릭하면 기본값
 //    포커스를 받지 않으므로 스페이스바 등 단축키에 영향 없음
+//    unit: 값 뒤 글자 (EQ는 툴팁에만 dB), signed: +를 붙임 (EQ), className: 노브마다 이름 (eq-knob에 더함)
 const KNOB_SIZE = 20;
 const KNOB_DRAG_PX = 150; // 이만큼 드래그하면 전체 범위를 돎
-const Knob = ({ label, value, min, max, defaultValue, onChange, title }) => {
+const Knob = ({ label, value, min, max, defaultValue, onChange, title, unit = 'dB', showUnit = false, signed = true, className = '' }) => {
+  const fmt = (v) => `${signed && v > 0 ? '+' : ''}${v}`;
   const dragRef = useRef(null);
   const ratio = (value - min) / (max - min);
   const angle = (-135 + ratio * 270) * (Math.PI / 180);
@@ -284,8 +296,8 @@ const Knob = ({ label, value, min, max, defaultValue, onChange, title }) => {
 
   return (
     <div
-      className="eq-knob"
-      title={`${title} (드래그: 조절, 더블클릭: 기본값 ${defaultValue > 0 ? '+' : ''}${defaultValue}dB)`}
+      className={`eq-knob${className ? ` ${className}` : ''}`}
+      title={`${title} (드래그: 조절, 더블클릭: 기본값 ${fmt(defaultValue)}${unit})`}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
       onDoubleClick={() => onChange(defaultValue)}
       style={{ display: 'flex', alignItems: 'center', gap: '3px', cursor: 'ns-resize', userSelect: 'none', touchAction: 'none' }}
@@ -295,7 +307,7 @@ const Knob = ({ label, value, min, max, defaultValue, onChange, title }) => {
         <line x1={r} y1={r} x2={tipX} y2={tipY} style={{ stroke: 'var(--text)' }} strokeWidth="2" strokeLinecap="round" />
       </svg>
       <span className="eq-knob-value" style={{ fontSize: '11px', color: 'var(--muted)', minWidth: '27px', fontVariantNumeric: 'tabular-nums' }}>
-        {label} {value > 0 ? '+' : ''}{value}
+        {label} {fmt(value)}{showUnit ? unit : ''}
       </span>
     </div>
   );
@@ -591,6 +603,12 @@ export default function TabEditor() {
       return localStorage.getItem(BRIGHTNESS_STORAGE_KEY) !== null && v >= 0 && v <= 100 ? v : Math.round(DEFAULT_PLUCK_BRIGHTNESS * 100);
     } catch { return Math.round(DEFAULT_PLUCK_BRIGHTNESS * 100); }
   });
+  // 리버브 (0~100 %, 음 소리 전체. 메트로놈은 빼고)
+  const [reverb, setReverbState] = useState(loadReverb);
+  useEffect(() => {
+    setReverb(reverb);
+    try { localStorage.setItem(REVERB_STORAGE_KEY, String(reverb)); } catch { /* 저장 불가 환경 */ }
+  }, [reverb]);
   // 기타음 3밴드 EQ (dB)
   const [eq, setEqState] = useState(loadEq);
   useEffect(() => {
@@ -3052,6 +3070,9 @@ export default function TabEditor() {
                 onChange={(v) => setEqState(p => ({ ...p, high: v }))} />
             </>
           )}
+          {/* 리버브는 두 음색 모두 */}
+          <Knob className="reverb-knob" label="리버브" title="리버브: 울림 크기" value={reverb} min={0} max={REVERB_MAX} defaultValue={DEFAULT_REVERB}
+            unit="%" showUnit signed={false} onChange={setReverbState} />
         </div>
 
         <div className="spacer" />

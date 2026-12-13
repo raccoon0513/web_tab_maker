@@ -1,8 +1,10 @@
 // Web Audio 기반 소리 합성 (기타 톤, 퍼커시브 뮤트, 메트로놈)
 //
 // 출력 경로:
-//   기타음(voice)           → [재생 버스] → 3밴드 EQ → 마스터 볼륨 → 컴프레서 → 스피커
-//   삼각파 · 뮤트 · 메트로놈 → [재생 버스] ─────────────→ 마스터 볼륨 → ...   (EQ를 거치지 않음)
+//   기타음(voice) → [재생 버스] → 3밴드 EQ ─┐
+//   삼각파 · 뮤트 → [재생 버스] ────────────┴→ 음 합 ─┬─────────────→ 마스터 볼륨 → 컴프레서 → 스피커
+//                                                     └→ 리버브(울림) ─┘
+//   메트로놈      → [재생 버스] ──────────────────────────────────────→ 마스터 볼륨 → ...   (EQ·리버브를 거치지 않음)
 //   - 마스터 볼륨 + 컴프레서: 화음이 겹쳐도 출력이 1을 넘어 찌그러지지(클리핑) 않게 함
 //   - 재생 버스: 한 번의 재생에서 예약한 소리 묶음. 정지할 때 버스만 끄면 예약이 전부 취소됨
 
@@ -21,6 +23,8 @@ const CUT_FADE_SEC = 0.012;    // 같은 줄에서 새 음이 나올 때 앞 음
 let audioCtx = null;
 let masterInput = null;
 let eqNodes = null;
+let noteInput = null;   // 음 소리(기타음·삼각파·뮤트)가 모이는 곳. 마른 소리는 마스터로, 일부는 리버브로
+let reverbWet = null;   // 리버브를 지난 소리의 크기 (처음 켤 때 만듦)
 
 // --- 3밴드 EQ (기타음에만 적용) ---
 export const EQ_BANDS = {
@@ -75,7 +79,7 @@ const getEqInput = () => {
       eqNodes[band] = f;
       prev = f;
     });
-    prev.connect(getMasterInput());
+    prev.connect(getNoteInput());
   }
   return eqNodes.low;
 };
@@ -86,6 +90,67 @@ export const setEq = (gains) => {
   if (!eqNodes) return;
   const now = getAudioCtx().currentTime;
   Object.keys(EQ_BANDS).forEach((band) => eqNodes[band].gain.setTargetAtTime(eqGains[band], now, 0.03));
+};
+
+// --- 리버브 (울림) ---
+// 음 소리에 방 울림을 더함 (컨볼루션). 울림 모양(임펄스 응답)은 파일 없이 코드로 만듦: 채널마다 다른 잡음이 점점 줄어듦.
+// 노브 0~100 (%), 0이면 끔. 처음 켤 때 울림 경로를 만들고, 그 뒤 0으로 돌리면 크기만 0 (만들기 전에는 계산 비용 없음)
+export const REVERB_MAX = 100;
+export const DEFAULT_REVERB = 0;
+const REVERB_SEC = 2.2;            // 울림 길이
+const REVERB_DECAY = 3;            // 클수록 빨리 사라짐 ((1 - t)^decay)
+const REVERB_PREDELAY_SEC = 0.012; // 마른 소리와 울림 사이 틈
+const REVERB_WET_MAX = 0.9;        // 노브 100%일 때 울림 소리 크기 (마른 소리는 그대로 1)
+let reverbAmount = DEFAULT_REVERB;
+
+export const clampReverb = (v) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(REVERB_MAX, Math.max(0, n)) : DEFAULT_REVERB;
+};
+export const reverbGain = (amount) => (clampReverb(amount) / REVERB_MAX) * REVERB_WET_MAX;
+
+// 울림 모양: [왼쪽, 오른쪽] Float32Array. 앞 predelay는 0, 그 뒤 잡음 × (1 - t)^decay. random을 넘기면 같은 결과 (테스트)
+export const reverbImpulse = (sampleRate, { seconds = REVERB_SEC, decay = REVERB_DECAY, random = Math.random } = {}) => {
+  const length = Math.max(1, Math.round(sampleRate * seconds));
+  const pre = Math.min(length, Math.round(sampleRate * REVERB_PREDELAY_SEC));
+  return [0, 1].map(() => {
+    const data = new Float32Array(length);
+    for (let i = pre; i < length; i++) data[i] = (random() * 2 - 1) * Math.pow(1 - i / length, decay);
+    return data;
+  });
+};
+
+// 울림 경로 (음 합 → 컨볼버 → 울림 크기 → 마스터). 한 번만 만듦
+const ensureReverb = () => {
+  if (reverbWet || !noteInput) return;
+  const ctx = getAudioCtx();
+  const channels = reverbImpulse(ctx.sampleRate);
+  const buffer = ctx.createBuffer(2, channels[0].length, ctx.sampleRate);
+  channels.forEach((data, c) => buffer.copyToChannel(data, c));
+  const convolver = ctx.createConvolver();
+  convolver.buffer = buffer;
+  reverbWet = ctx.createGain();
+  reverbWet.gain.value = reverbGain(reverbAmount);
+  noteInput.connect(convolver);
+  convolver.connect(reverbWet);
+  reverbWet.connect(getMasterInput());
+};
+
+// 음 소리가 모이는 곳 (마른 소리는 바로 마스터로)
+const getNoteInput = () => {
+  if (!noteInput) {
+    noteInput = getAudioCtx().createGain();
+    noteInput.connect(getMasterInput());
+    if (reverbAmount > 0) ensureReverb();
+  }
+  return noteInput;
+};
+
+// 리버브 크기 (0~100). 재생 중에도 부드럽게 바뀜
+export const setReverb = (amount) => {
+  reverbAmount = clampReverb(amount);
+  if (reverbAmount > 0) ensureReverb();
+  if (reverbWet) reverbWet.gain.setTargetAtTime(reverbGain(reverbAmount), getAudioCtx().currentTime, 0.03);
 };
 
 // 실제로 스피커에서 소리가 나는 시각 = currentTime - 출력 지연.
@@ -116,13 +181,13 @@ export const setToneMode = (mode) => { toneMode = mode === TONE_PLUCK ? TONE_PLU
 
 // --- 재생 버스 ---
 
-// inst: 기타음용 (EQ 거침), click: 삼각파 · 뮤트용 (EQ 안 거침), metro: 메트로놈용
+// inst: 기타음용 (EQ 거침), click: 삼각파 · 뮤트용 (EQ 안 거침), metro: 메트로놈용 (EQ·리버브 안 거침)
 export const createBus = () => {
   const ctx = getAudioCtx();
   const inst = ctx.createGain();
   inst.connect(getEqInput());
   const click = ctx.createGain();
-  click.connect(getMasterInput());
+  click.connect(getNoteInput());
   const metro = ctx.createGain();
   metro.connect(getMasterInput());
   return { inst, click, metro, sources: [] };
@@ -155,7 +220,7 @@ const connectOut = (node, src, bus, bypassEq = false, metronome = false) => {
     node.connect(metronome ? bus.metro : (bypassEq ? bus.click : bus.inst));
     trackSource(bus, src);
   } else {
-    node.connect(bypassEq ? getMasterInput() : getEqInput());
+    node.connect(metronome ? getMasterInput() : (bypassEq ? getNoteInput() : getEqInput()));
   }
 };
 

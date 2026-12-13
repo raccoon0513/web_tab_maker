@@ -16,7 +16,8 @@
          #toolbar-instrument     기타 / 피아노, 기타용으로 정리(.arrange-button, 기타일 때만)
          #toolbar-view           오선보·둘 다·TAB·튜토, 높은음/큰보표, 나눔
          #toolbar-tone           삼각파/기타음, 음색 슬라이더(.tone-slider),
-                                 EQ 노브(.eq-knob: .eq-knob-dial 다이얼 그림, .eq-knob-value L/M/H 값)
+                                 EQ 노브(.eq-knob: .eq-knob-dial 다이얼 그림, .eq-knob-value L/M/H 값),
+                                 리버브 노브(.eq-knob.reverb-knob, 두 음색 모두, "리버브 30%")
          #toolbar-file           MIDI 가져오기, MIDI 내보내기, 악보 파일(JSON) 열기, 저장, 새 악보
          #toolbar-display        밝은/어두운 화면, 단축키 안내
        .tool-button            아이콘·글자 버튼
@@ -259,6 +260,7 @@ body {
 .input-box.bpm { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
 
 .tone-slider { width: 64px; accent-color: var(--accent); }
+.reverb-knob { margin-left: 6px; }
 
 /* --- 작업 영역과 종이 --- */
 

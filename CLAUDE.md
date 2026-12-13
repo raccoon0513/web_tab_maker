@@ -25,7 +25,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 55개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 57개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -61,7 +61,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/midiImport.js` | MIDI 파일 → 원곡 데이터 (`@tonejs/midi`), 줄마다 채널인 기타 MIDI 알아보기 |
 | `src/lib/midiToScore.js` | 원곡 → 피아노/기타 악보 (퀀타이즈, 마디 나누기, 붙임줄, 줄·뮤트 넘기기) |
 | `src/lib/midiExport.js` | 악보 → MIDI 파일 (기타는 줄마다 채널). `scoreToNoteEvents`, `MUTE_CHANNEL`은 scoreNotes.js에서 가져와 다시 내보냄 |
-| `src/lib/audio.js` | 소리 (Web Audio API 직접 사용): 삼각파, 기타음(Karplus-Strong), EQ, 메트로놈 |
+| `src/lib/audio.js` | 소리 (Web Audio API 직접 사용): 삼각파, 기타음(Karplus-Strong), EQ, 리버브, 메트로놈 |
 | `src/lib/pitchDetect.js` | 마이크 단음 입력 계산 (`MIC_PLAN.md`): 표본 줄이기(`createResampler`), 음 높이 찾기(`yin`), 프레임 흐름(`createPitchStream`), 음 나누기(`createNoteTracker`, `detectNotes`: 이어 부르기가 안 끊기게 작은 소리·바이브레이션·자음을 이어 봄), 악보 칸 맞추기(`snapNote`), 녹음 중 하나씩 넣기(`createNotePlacer`: 같은 칸이면 더 길게 낸 음) |
 | `src/lib/micInput.js` | 마이크 열기와 표본 받기 `startMicInput` (AudioWorklet, 오디오 시계로 시각 맞춤) → pitchDetect.js. 소리 크기 막대 길이 `levelOfRms` |
 | `src/components/MicMeter.jsx` | 상태 줄 마이크 표시 (소리 크기 막대 + 지금 들리는 음 이름) |
@@ -101,7 +101,7 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
   박자표처럼 마디 틀에 붙어 있어서 음을 당기거나 복제해도 그 마디에 남음.
 - 옛 형식(v1, v2)은 불러올 때 자동 변환. 읽을 수 없는 저장 데이터는 `tabEditorScore.unreadable`로 백업.
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
-  `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션),
+  `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorReverb`(리버브 0~100, 기본 0), `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션),
   `tabEditorPianoKeys`(컴퓨터 키보드 피아노 입력 켬/끔),
   `tabEditorChordQuantize`(코드 퀀타이즈 칸, 기본 마디), `tabEditorChordSymbolOnly`("코드 표기만", 기본 켬), `tabEditorChordFollow`("코드 같이", 기본 켬), `tabEditorAccompPattern`(피아노 반주 패턴, 기본 자동), `tabEditorAccompPatternGuitar`(기타 반주 패턴, 기본 자동), `tabEditorRecordLatency`(녹음 지연 맞춤 초, 기본 0).
 
@@ -342,6 +342,10 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
     주고, 그리기는 같은 음(`noteId`)끼리만 짝지어 잇는다. 더한 음은 새로 친 음 (소리도 `scoreNotes.js`가 같은 음만 이어 냄).
 - **소리**: AudioContext 하나를 계속 씀. 재생은 1.5초 앞까지 미리 예약(100ms마다), 진행 바는 `currentTime - outputLatency`.
   기타는 줄마다 한 소리(같은 줄 새 음이 앞 음을 끊음), 피아노는 건반마다. 기타 화음은 12ms 간격으로 긁음.
+  - **리버브** (2026-12-13 사용자 요청 "재생모드에서 리버브"): 툴바 음색 옆 노브 "리버브 0%"(`.reverb-knob`, 두 음색 모두, 0~100, 기본 0 = 끔,
+    `tabEditorReverb`). 음 소리(기타음은 EQ 뒤, 삼각파·뮤트)가 "음 합"에 모여 마른 소리는 그대로, 일부는 컨볼루션 울림을 거쳐 마스터로
+    (울림 크기 = 값 × 0.9). 메트로놈은 거치지 않음. 재생뿐 아니라 입력할 때 들리는 소리에도 걸림.
+    울림 모양은 파일 없이 코드로 만듦(`reverbImpulse`: 2.2초, 채널마다 다른 잡음 × (1 - t)^3, 앞 12ms 틈). 0인 동안은 울림 경로를 만들지 않음.
 - **React**: 키보드 처리(`handleKeyDown`, `handleKeyUp`)는 `useCallback`이라, 새 상태(예: `isPiano`, `octave`)를 쓰면
   **의존성 배열에 꼭 추가** (안 하면 옛 값을 씀. 실제로 한 번 겪음).
   `insertChord`는 결과를 `setScore` 밖에서 먼저 계산함 (입력이 막혔는지 알아야 커서를 안 움직임).
