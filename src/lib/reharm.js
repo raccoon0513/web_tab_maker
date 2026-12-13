@@ -4,7 +4,7 @@
 //   X = 고른 코드 기호 (길이는 다음 기호 또는 곡 끝까지), P = X 앞 기호, N = X 뒤 기호
 //   칸 = 코드 창 퀀타이즈 단위 (마디 / 반 마디 / 박 / 반 박). 끼워 넣는 코드 하나의 길이
 //
-// 후보 하나 = { method, methodName, placements: [{ abs, chord }], seq: [{ name, isNew }], text, fit }
+// 후보 하나 = { method, methodName, placements: [{ abs, chord }], seq: [{ name, isNew, chord }], text, fit }
 //   - placements: 악보에 놓을 코드 (절대 tick). 같은 자리의 기호는 바뀌고, 다른 자리 기호는 그대로
 //     바꾸기 = X 자리에 새 코드, 앞에 끼우기 = X 앞 칸 k개 (P는 그만큼 짧아지고, 같은 길이면 P 자리가 바뀜),
 //     뒤에 끼우기 = X 끝의 칸 하나
@@ -375,7 +375,7 @@ export const reharmCandidates = (score, { mIndex, time, unit = 'measure' }) => {
       lenSum += end - pl.abs;
     });
     if (!ok) return;
-    const seq = c.seq.map((s) => ({ name: chordName(s.chord), isNew: s.isNew }));
+    const seq = c.seq.map((s) => ({ name: chordName(s.chord), isNew: s.isNew, chord: s.chord }));
     out.push({
       method: c.method,
       methodName: METHOD_NAME[c.method],

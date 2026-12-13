@@ -2,6 +2,8 @@
 //
 //   맨 위 줄     조 (REHARM_PLAN.md 2장): 커서가 있는 마디부터의 조. 첫 줄 = 조 없음(1마디, 앞에 조가 없을 때) / 앞과 같음
 //   윗줄 (작게)  왼쪽: 지금 고른 코드 이름 / 검색칸 / 퀀타이즈 / "코드 표기만" 토글.  오른쪽: 지금 코드의 그림
+//   바꿔 볼 코드 (REHARM_PLAN.md 7장, 악보의 기호를 골랐을 때만): 리하모니 후보 한 줄 = 진행 + 방법 이름. 클릭 = 적용.
+//                포커스가 목록 안에 있으면(Tab) ↑↓ 옮기기, Enter 적용, Esc 나가기 (악보 쪽 키로 넘어가지 않음)
 //   아랫줄       근음 열 / 종류 열 (기타는 모양 열이 더 붙음). 열마다 따로 스크롤
 //   맨 아래 줄   반주 (ACCOMP_PLAN.md 5장, 기타는 12장): 패턴 고르기(피아노·기타 목록이 다름) / 만들기 / 지우기
 //   그림: 피아노는 작은 오선보, 기타는 지금 모양의 코드 그림(세로 지판을 4프렛만 잘라냄, 시작 프렛이 1이 아니면 "3fr")
@@ -121,9 +123,10 @@ const startChordDrag = (e, chord, shape) => {
 // shape = 그림에 그릴 기타 모양 (모양 열의 것이거나 악보 한 열의 운지), shapes = 모양 열 (피아노는 null)
 // accomp = { pattern, onPattern, onMake, onClear, rangeLabel: '선택 구간' | '곡 전체', hasChords, accNotes } (반주 줄, 없으면 줄을 안 그림)
 // keyRow = { value: 'same' | 'G:major', prev: 앞 마디까지의 조(없으면 null), measure: 커서 마디 번호(1부터), onChange } (조 줄)
+// reharm = { items: reharm.js 후보 목록, onApply(i) } (바꿔 볼 코드 칸, 기호를 고르지 않았으면 null)
 export default function ChordPanel({
   chord, theme, symbolOnly, onToggleSymbolOnly, onPickRoot, onPickQuality, onSearchChord, onSubmit, selectedSymbol,
-  quantize, shapes, shape, onPickShape, accomp, keyRow,
+  quantize, shapes, shape, onPickShape, accomp, keyRow, reharm,
 }) {
   const isGuitar = Array.isArray(shapes);
   const [text, setText] = useState('');
@@ -147,6 +150,26 @@ export default function ChordPanel({
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.currentTarget.blur();
+    }
+  };
+  // 바꿔 볼 코드 목록 안의 키: 악보 쪽 키(↑↓ 반음 옮기기, Enter 넣기, Esc 풀기)로 넘기지 않음
+  const onReharmKeyDown = (e) => {
+    const items = [...e.currentTarget.querySelectorAll('.chord-reharm-item')];
+    const at = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (items.length === 0) return;
+      const next = at < 0 ? 0 : Math.min(items.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)));
+      items[next].focus();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (at >= 0) reharm.onApply(at);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (document.activeElement) document.activeElement.blur();
     }
   };
   // 근음 열·종류 열에서 끌 때의 코드 (누를 때 고르는 코드와 같음: 근음을 바꾸면 슬래시 베이스는 뺌)
@@ -203,6 +226,27 @@ export default function ChordPanel({
           {isGuitar ? <ChordBox shape={shape} /> : <ChordStaff chord={chord} theme={theme} />}
         </div>
       </div>
+      {reharm && (
+        <div className="chord-reharm" role="group" aria-label="바꿔 볼 코드" onKeyDown={onReharmKeyDown}>
+          <div className="tool-label chord-reharm-title">바꿔 볼 코드</div>
+          <div className="chord-reharm-list">
+            {reharm.items.length === 0 && <div className="chord-list-empty">바꿔 볼 코드 없음</div>}
+            {reharm.items.map((c, i) => (
+              <button key={`${c.method}:${c.text}`} className="chord-item chord-reharm-item" data-index={i} onClick={() => reharm.onApply(i)}>
+                <span className="chord-reharm-seq">
+                  {c.seq.map((s, k) => (
+                    <span key={k}>
+                      {k > 0 && <span className="chord-reharm-arrow"> → </span>}
+                      <span className={s.isNew ? 'chord-reharm-new' : 'chord-reharm-old'}>{s.name}</span>
+                    </span>
+                  ))}
+                </span>
+                <span className="chord-reharm-method">{c.methodName}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="chord-panel-lists">
         <div className="chord-list chord-roots" role="group" aria-label="근음">
           {ROOT_CHOICES.map((r) => (

@@ -58,6 +58,10 @@
                                + .chord-picture 코드 그림(끌어서 악보에 놓기,
                                .chord-picture-staff 작은 오선보(피아노), .chord-box 기타 코드 그림:
                                .chord-box-nut 너트, .chord-box-fret 시작 프렛 "3fr", .chord-box-mark o/x, .chord-box-dot 누르는 자리)
+       .chord-reharm           바꿔 볼 코드 (악보의 기호를 골랐을 때만, 그림 아래): .chord-reharm-title 제목,
+                               .chord-reharm-list 목록(여섯 줄 넘으면 스크롤), .chord-reharm-item 후보 한 줄(클릭 = 적용):
+                               .chord-reharm-seq 진행(.chord-reharm-new 새 코드, .chord-reharm-old 그대로인 앞뒤 코드, .chord-reharm-arrow →),
+                               .chord-reharm-method 방법 이름 (텐션, ii–V ...)
        .chord-panel-lists      아랫줄: .chord-list 열(.chord-roots 근음, .chord-qualities 종류, .chord-shapes 기타 모양).
                                .chord-item 고르는 줄 하나(끌어서 악보에 놓기도 됨), .chord-list-empty 검색에 맞는 종류 없음,
                                .chord-shape-item 모양 하나(.chord-shape-label "5번 줄 3프렛", .chord-shape-pattern 운지 x32010)
@@ -368,6 +372,23 @@ body {
 }
 .chord-picture-staff svg { display: block; }
 .chord-panel-lists { flex: 1; min-height: 0; display: flex; }
+/* 바꿔 볼 코드: 그림과 근음·종류 열 사이. 여섯 줄쯤 넘으면 목록만 스크롤 */
+.chord-reharm {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 4px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.chord-reharm-title { padding: 0 4px; color: var(--muted); }
+.chord-reharm-list { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.chord-reharm-item { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 3px 6px; }
+.chord-reharm-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chord-reharm-seq { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chord-reharm-new { font-weight: 600; }
+.chord-reharm-old, .chord-reharm-arrow { color: var(--muted); }
+.chord-reharm-method { flex: none; font-size: 11px; color: var(--muted); white-space: nowrap; }
 /* 맨 아래 반주 줄: 패턴 고르기가 남는 너비를 씀 */
 .chord-accomp-row {
   flex: none;

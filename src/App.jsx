@@ -50,6 +50,7 @@ import { guitarShapes, shapeNotes, sameShapeNotes, shapeFromNotes, shapeFromFret
 import { accompany, clearAccompaniment, accompanyScope, accompanySummary, patternsFor, AUTO_PATTERN } from './lib/accompany';
 import ChordPanel, { CHORD_PANEL_WIDTH, CHORD_DRAG_TYPE } from './components/ChordPanel';
 import { keyAt, keyChanges, keyChoiceId, keyName, parseKeyId, setKeyAt } from './lib/keys';
+import { reharmCandidates, applyReharm } from './lib/reharm';
 
 // --- 상수 모음 ---
 const DEFAULT_BPM = 120;
@@ -176,6 +177,7 @@ const loadCachedData = () => {
 };
 
 const GUITAR_MAX_NOTES = 6; // 기타가 동시에 낼 수 있는 최대 음 수 (원곡 표에서 넘는 트랙을 표시)
+const REHARM_PREVIEW_SEC = 0.45; // 리하모니를 적용하면 바뀐 진행을 코드 하나에 이만큼씩 들려줌
 
 // 초 → '1:04'
 const formatDuration = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
@@ -2551,6 +2553,26 @@ export default function TabEditor() {
     showStatus(`반주 ${result.removed}음을 지웠습니다.`);
   };
 
+  // --- 리하모니 (REHARM_PLAN.md 7장): 코드 모드에서 기호를 고르면 코드 창에 "바꿔 볼 코드" 목록 ---
+  // 칸 = 코드 퀀타이즈. 조는 그 기호가 있는 마디의 조
+  const reharmList = useMemo(() => {
+    if (editorMode !== 'CHORD' || isTutorialView || !selectedChord) return null;
+    return reharmCandidates(score, { mIndex: selectedChord.mIndex, time: selectedChord.time, unit: chordQuantize });
+  }, [editorMode, isTutorialView, selectedChord, score, chordQuantize]);
+  // 후보 적용: 코드를 바꾸거나 끼워 넣고(되돌리기 한 번), 바뀐 진행을 짧게 들려줌. 고른 기호는 그 자리(새 코드) 그대로
+  const applyReharmAt = (i) => {
+    const c = reharmList && reharmList[i];
+    if (!c || !selectedChord) return;
+    if (playbackState !== 'STOPPED') handleStop();
+    const next = applyReharm(score, c);
+    setScore(next);
+    const x = chordAt(next, selectedChord.mIndex, selectedChord.time);
+    if (x) setChordSel(chordToPanel(x));
+    const now = getAudioCtx().currentTime;
+    c.seq.forEach((st, k) => chordNotePitches(st.chord).forEach(pitch => playTone(pitch, now + k * REHARM_PREVIEW_SEC, REHARM_PREVIEW_SEC + 0.1)));
+    showStatus(`코드를 바꿨습니다: ${c.text} (${c.methodName}).`);
+  };
+
   // --- 조 (REHARM_PLAN.md 2장): 코드 창 맨 위 조 줄. 커서가 있는 마디부터 바뀜 (되돌리기 한 번) ---
   // value = 그 마디에서 조가 바뀌면 그 조, 아니면 'same'(앞과 같음 / 조 없음)
   const keyRow = useMemo(() => {
@@ -3111,7 +3133,8 @@ export default function TabEditor() {
             pattern: accompPattern, onPattern: setAccompPattern, onMake: makeAccompaniment, onClear: removeAccompaniment,
             rangeLabel: inputRange ? '선택 구간' : '곡 전체', hasChords: accompScope.hasChords, accNotes: accompScope.accNotes,
           }}
-          keyRow={keyRow && { ...keyRow, onChange: changeKey }} />
+          keyRow={keyRow && { ...keyRow, onChange: changeKey }}
+          reharm={reharmList && { items: reharmList, onApply: applyReharmAt }} />
       )}
       </div>
 
