@@ -48,7 +48,7 @@ import {
   recognizeChord, defaultNoteName,
 } from './lib/chords';
 import { guitarShapes, shapeNotes, sameShapeNotes, shapeFromNotes, shapeFromFrets } from './lib/chordShapes';
-import { accompany, clearAccompaniment, accompanyScope, accompanySummary, patternsFor, AUTO_PATTERN } from './lib/accompany';
+import { accompany, clearAccompaniment, accompanyScope, accompanySummary, followAccompaniment, followSummary, patternsFor, AUTO_PATTERN } from './lib/accompany';
 import ChordPanel, { CHORD_PANEL_WIDTH, CHORD_DRAG_TYPE } from './components/ChordPanel';
 import { keyAt, keyChanges, keyChoiceId, keyName, parseKeyId, setKeyAt } from './lib/keys';
 import { reharmCandidates, applyReharm, rangeReharmOptions } from './lib/reharm';
@@ -2583,29 +2583,32 @@ export default function TabEditor() {
     const c = reharmList && reharmList[i];
     if (!c || !selectedChord) return;
     if (playbackState !== 'STOPPED') handleStop();
-    const next = applyReharm(score, c);
+    // 손대지 않은 반주는 새 코드로 다시 만듦 (REHARM_PLAN.md 6장). 코드와 반주를 한 번에 바꿔 되돌리기 한 번
+    const follow = followAccompaniment(score, applyReharm(score, c), { instrument: accompInstrument });
+    const next = follow.score;
     setScore(next);
     const x = chordAt(next, selectedChord.mIndex, selectedChord.time);
     if (x) setChordSel(chordToPanel(x));
     const now = getAudioCtx().currentTime;
     c.seq.forEach((st, k) => chordNotePitches(st.chord).forEach(pitch => playTone(pitch, now + k * REHARM_PREVIEW_SEC, REHARM_PREVIEW_SEC + 0.1)));
-    showStatus(`코드를 바꿨습니다: ${c.text} (${c.methodName}).`);
+    showStatus(`코드를 바꿨습니다: ${c.text} (${c.methodName}).${followSummary(follow)}`);
   };
   // 구간 리하모니 (REHARM_PLAN.md 12장): 기호를 고르지 않고 구간을 골랐으면 방법마다 한 줄 (구간의 코드마다 그 방법을 차례로)
   const reharmRangeList = useMemo(() => {
     if (editorMode !== 'CHORD' || isTutorialView || selectedChord || !inputRange || inputRange.end <= inputRange.start) return null;
     return rangeReharmOptions(score, { start: inputRange.start, end: inputRange.end, unit: chordQuantize });
   }, [editorMode, isTutorialView, selectedChord, inputRange, score, chordQuantize]);
-  // 적용: 되돌리기 한 번, 구간 선택은 그대로 (바로 반주 줄 "만들기"로 그 구간 반주를 새 코드로)
+  // 적용: 되돌리기 한 번, 구간 선택은 그대로. 손대지 않은 반주는 새 코드로 다시 만듦 (REHARM_PLAN.md 6장)
   const applyReharmRange = (i) => {
     const o = reharmRangeList && reharmRangeList[i];
     if (!o || o.count === 0) return;
     if (playbackState !== 'STOPPED') handleStop();
-    setScore(o.score);
+    const follow = followAccompaniment(score, o.score, { instrument: accompInstrument });
+    setScore(follow.score);
     const now = getAudioCtx().currentTime;
     o.seq.slice(0, REHARM_RANGE_PREVIEW_MAX).forEach((st, k) => chordNotePitches(st.chord)
       .forEach(pitch => playTone(pitch, now + k * REHARM_PREVIEW_SEC, REHARM_PREVIEW_SEC + 0.1)));
-    showStatus(`코드 ${o.count}곳을 바꿨습니다 (${o.methodName}).`);
+    showStatus(`코드 ${o.count}곳을 바꿨습니다 (${o.methodName}).${followSummary(follow)}`);
   };
 
   // --- 조 (REHARM_PLAN.md 2장): 코드 창 맨 위 조 줄. 커서가 있는 마디부터 바뀜 (되돌리기 한 번) ---

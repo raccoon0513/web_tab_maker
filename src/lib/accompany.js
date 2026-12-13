@@ -12,6 +12,8 @@
 //      멜로디보다 단3도 이상 아래, 앞 화음에서 가장 적게 움직이게, 4음 이상 코드는 덜 중요한 음(완전5도, 근음)부터 뺌
 //   3) 패턴대로 시각과 길이 (마디마다, 코드가 바뀌는 곳에서 다시 시작. 1박 이하로 짧은 코드는 블록)
 //   4) 악보에 합침(applyAccompaniment): 반주 음에는 acc 표시. 다시 만들면 그 구간의 acc 음만 지우고 새로 넣음
+//   5) 마디 표시(accompany): 범위가 마디 전체를 덮는 마디에 { pattern, sig } (쓴 패턴, 반주 음 지문)
+//      리하모니 때 지문이 그대로인 마디(손대지 않은 반주)만 같은 패턴으로 다시 만든다 (followAccompaniment, REHARM_PLAN.md 6장)
 // React를 모르는 모듈이다 (화면은 ACCOMP_PLAN.md 7장 2단계).
 
 import { TPQ, getTimeSig, beatUnitTicks, buildMeasureStarts } from './scoreModel.js';
@@ -698,18 +700,113 @@ export const applyAccompaniment = (score, notes, { start = 0, end = Infinity } =
   return { score: layout(score, settle(items, start, end)), added };
 };
 
-// [start, end)에서 시작하는 반주 음만 지움 → { score, removed }. 멜로디 비트는 반주를 넣기 전 길이로
+// --- 마디 표시: 쓴 패턴과 반주 음 지문 (REHARM_PLAN.md 6장) ---
+//
+// Measure.accomp = { pattern, sig }. sig는 그 마디에서 시작하는 반주 음(acc)의 위치·높이·줄·길이를 이어 줄인 글자.
+// 음의 길이는 sustain(없으면 비트 길이)이라, 둘레 비트 길이를 다시 맞춰도(settle) 바뀌지 않는다.
+// 손으로 고치거나 지우거나 당기면 지문이 달라진다 → 리하모니 때 그 마디 반주는 그대로 둔다.
+
+// 짧은 해시 (FNV-1a 32비트, 16진수 8자리): 저장 파일이 길어지지 않게
+const hash = (text) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+};
+
+// 마디의 반주 음 지문
+export const accompSig = (measure) => hash(measure.beats
+  .flatMap((b) => b.notes.filter((n) => n.acc).map((n) => `${b.time}:${n.pitch}:${n.string ?? ''}:${n.sustain || b.duration}`))
+  .sort()
+  .join(' '));
+
+// [start, end)에 걸친 마디의 표시를 지우고, 마디 전체가 범위 안이고 패턴을 아는(groups) 마디에는 새로 붙임
+const stampAccompaniment = (score, groups, start, end) => {
+  const starts = buildMeasureStarts(score);
+  const patternOf = new Map();
+  groups.forEach((g) => { for (let mi = g.fromMeasure; mi <= g.toMeasure; mi += 1) patternOf.set(mi, g.pattern); });
+  return score.map((m, mi) => {
+    if (starts[mi + 1] <= start || starts[mi] >= end || (!m.accomp && !patternOf.has(mi))) return m;
+    const out = { ...m };
+    delete out.accomp;
+    if (starts[mi] >= start && starts[mi + 1] <= end && patternOf.has(mi)) out.accomp = { pattern: patternOf.get(mi), sig: accompSig(m) };
+    return out;
+  });
+};
+
+// [start, end)에서 시작하는 반주 음만 지움 → { score, removed }. 멜로디 비트는 반주를 넣기 전 길이로. 걸친 마디의 표시도 지움
 export const clearAccompaniment = (score, { start = 0, end = Infinity } = {}) => {
   const { items, removed } = stripAccompaniment(score, start, end);
   if (removed === 0) return { score, removed };
-  return { score: layout(score, settle(items, start, end)), removed };
+  return { score: stampAccompaniment(layout(score, settle(items, start, end)), [], start, end), removed };
 };
 
-// 계획 + 합치기: { score, added, groups }
+// 계획 + 합치기 + 마디 표시: { score, added, groups }
 export const accompany = (score, opts = {}) => {
   const { notes, groups } = planAccompaniment(score, opts);
   const { score: out, added } = applyAccompaniment(score, notes, opts);
-  return { score: out, added, groups };
+  return { score: stampAccompaniment(out, groups, opts.start ?? 0, opts.end ?? Infinity), added, groups };
+};
+
+// --- 리하모니를 따라 반주 다시 만들기 (REHARM_PLAN.md 6장) ---
+
+// before → after에서 코드가 달라진 시간에 걸친 마디 번호 (0부터, 차례로)
+export const changedChordMeasures = (before, after) => {
+  const keyOf = (c) => `${c.root || ''}|${c.quality}|${c.bass || ''}`;
+  const a = flattenChords(before).map((it) => ({ abs: it.abs, key: keyOf(it.chord) }));
+  const b = flattenChords(after).map((it) => ({ abs: it.abs, key: keyOf(it.chord) }));
+  const at = (list, t) => list.reduce((k, it) => (it.abs <= t ? it.key : k), '');
+  const cuts = [...new Set([...a, ...b].map((it) => it.abs))].sort((x, y) => x - y);
+  const starts = buildMeasureStarts(after);
+  const out = new Set();
+  cuts.forEach((t, i) => {
+    const e = i + 1 < cuts.length ? cuts[i + 1] : starts.at(-1);
+    if (e <= t || at(a, t) === at(b, t)) return;
+    for (let mi = 0; mi < after.length; mi += 1) if (starts[mi] < e && starts[mi + 1] > t) out.add(mi);
+  });
+  return [...out].sort((x, y) => x - y);
+};
+
+// 코드만 바뀐 악보(after)에서, 코드가 달라진 마디 중 표시의 지문이 지금 반주 음과 같은 마디를 같은 패턴으로 다시 만듦.
+// 이웃한 같은 패턴 마디는 한 번에 (음 배치가 이어지게). 반환 { score, remade, edited, unknown } (마디 수)
+//   edited  = 지문이 달라서 그대로 둔 마디 (손으로 고침)
+//   unknown = 반주 음은 있는데 표시가 없거나 지금 악기의 패턴이 아니어서 그대로 둔 마디 (이 기능 전에 만든 반주 등)
+export const followAccompaniment = (before, after, { instrument = 'piano' } = {}) => {
+  const runs = [];
+  let edited = 0;
+  let unknown = 0;
+  changedChordMeasures(before, after).forEach((mi) => {
+    const m = after[mi];
+    const stamp = m.accomp;
+    if (!stamp || !patternsFor(instrument).some((p) => p.id === stamp.pattern)) {
+      if (m.beats.some((b) => b.notes.some((n) => n.acc))) unknown += 1;
+      return;
+    }
+    if (accompSig(m) !== stamp.sig) { edited += 1; return; }
+    const last = runs.at(-1);
+    if (last && last.to === mi - 1 && last.pattern === stamp.pattern) last.to = mi;
+    else runs.push({ from: mi, to: mi, pattern: stamp.pattern });
+  });
+  let score = after;
+  let remade = 0;
+  runs.forEach((r) => {
+    const starts = buildMeasureStarts(score);
+    score = accompany(score, { pattern: r.pattern, instrument, start: starts[r.from], end: starts[r.to + 1] }).score;
+    remade += r.to - r.from + 1;
+  });
+  return { score, remade, edited, unknown };
+};
+
+// 리하모니 알림 끝에 붙일 말 (따라 바꾼 것이 없고 그대로 둔 것도 없으면 '')
+export const followSummary = ({ remade, edited, unknown }) => {
+  const kept = edited + unknown;
+  const why = edited > 0 && unknown > 0 ? '손으로 고쳤거나 예전에 만든 반주' : edited > 0 ? '손으로 고친 반주' : '예전에 만든 반주';
+  if (remade > 0 && kept > 0) return ` 반주는 ${remade}마디를 새 코드로 다시 만들고, ${kept}마디는 그대로 두었습니다 (${why}).`;
+  if (remade > 0) return ` 반주 ${remade}마디도 새 코드로 다시 만들었습니다.`;
+  if (kept > 0) return ` 반주 ${kept}마디는 그대로 두었습니다 (${why}).`;
+  return '';
 };
 
 // 반주 줄의 버튼 상태: [start, end)에 걸친 코드가 있는지, 그 안에서 시작하는 반주 음 수

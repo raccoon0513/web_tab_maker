@@ -25,7 +25,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 57개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 59개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -49,7 +49,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/lib/guitarArrange.js` | 기타 편곡 1단계 `arrangeForGuitar`: 음역 맞추기(`foldRange`) + 손에 맞추기(편곡 모드 배치). 원곡 → 기타 변환과 "기타용으로 정리" 버튼이 씀 |
 | `src/lib/guitarReduce.js` | 기타 편곡 2단계 `reduceForGuitar`: 원곡을 멜로디 + 베이스 + 화음으로 덜어냄 (솔로 편곡). 기타 변환 옵션 목록·기본값·검사, 편집기 악보 → 원곡 모양 `scoreToSource`도 여기 |
 | `src/components/ChordPanel.jsx` | 코드 모드 오른쪽 창: 맨 위 조 줄, 지금 코드 이름, 바꿔 볼 코드 목록(기호를 골랐을 때), 검색칸, 퀀타이즈, "코드 표기만" 토글, 그림(피아노 작은 오선보, 기타 코드 그림 `ChordBox`), 근음·종류·모양(기타) 열. 그림과 목록을 끌어서 악보에 놓기. 맨 아래 반주 줄(피아노·기타, 패턴 목록이 다름) |
-| `src/lib/accompany.js` | 반주 만들기 (`ACCOMP_PLAN.md`): 코드 시간표, 멜로디 읽기, 피아노 왼손 패턴 6개, 음 배치(`voiceChord`), 기타 패턴 4개와 코드 모양 고르기(`voiceGuitar`), 자동 고르기(`choosePattern`), 악보에 합치기(`applyAccompaniment`, `acc` 표시)·지우기(`clearAccompaniment`), 반주 줄 버튼 상태(`accompanyScope`)·알림(`accompanySummary`) |
+| `src/lib/accompany.js` | 반주 만들기 (`ACCOMP_PLAN.md`): 코드 시간표, 멜로디 읽기, 피아노 왼손 패턴 6개, 음 배치(`voiceChord`), 기타 패턴 4개와 코드 모양 고르기(`voiceGuitar`), 자동 고르기(`choosePattern`), 악보에 합치기(`applyAccompaniment`, `acc` 표시)·지우기(`clearAccompaniment`), 마디 표시(`accomp`, 지문 `accompSig`), 리하모니 따라 다시 만들기(`followAccompaniment`, `changedChordMeasures`, 알림 `followSummary`), 반주 줄 버튼 상태(`accompanyScope`)·알림(`accompanySummary`) |
 | `src/lib/chordShapes.js` | 기타 코드 모양 계산 `guitarShapes`: 개방 코드, 6·5·4번 줄 근음 모양(손 폭 4프렛), 모양 → 음 `shapeNotes`, 악보 운지 → 모양 `shapeFromNotes`·`shapeFromFrets` |
 | `src/components/GuitarSwitchDialog.jsx` | 피아노 → 기타로 바꿀 때 묻는 창 (그대로 / 칠 수 있게 / 솔로 편곡) |
 | `src/lib/scoreNotes.js` | 악보 → 음 목록(시작·끝 tick, 채널) `scoreToNoteEvents`. MIDI 내보내기와 솔로 편곡이 같이 씀 (MIDI 라이브러리를 부르지 않게 따로 둠) |
@@ -73,7 +73,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 
 ```
 { version: 4, bpm, measures: [Measure], instrument?: 'piano', source?: Source }
-Measure = { id, timeSig: { num, den }, beats: [Beat], chords?: [Chord], key?: Key }
+Measure = { id, timeSig: { num, den }, beats: [Beat], chords?: [Chord], key?: Key, accomp?: { pattern, sig } }
 Chord   = { time, root, quality, bass? }                // 코드 기호 (음과 따로 있는 코드 줄)
 Key     = { tonic, mode: 'major' | 'minor' }            // 이 마디부터의 조
 Beat    = { time, duration, notes: [Note], tieId? }      // 같은 순간에 치는 음 묶음
@@ -99,6 +99,9 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
 - `key`(2026-12-08, version 4 그대로, 선택 필드): 그 마디부터 다음 `key`가 있는 마디 앞까지의 조. `tonic`은 음이름('G', 'Bb', 'F#').
   조는 마디 첫머리에서만 바뀜. 앞과 같은 조는 저장하지 않음(`setKeyAt`). 없으면 조 없음. 불러올 때 못 쓰는 값은 버림(`withKey`).
   박자표처럼 마디 틀에 붙어 있어서 음을 당기거나 복제해도 그 마디에 남음.
+- `accomp`(2026-12-13, 선택 필드): 반주 만들기가 그 마디에 쓴 패턴(`pattern`, 자동이면 실제로 쓴 것)과 반주 음 지문(`sig`, 해시 8자리).
+  범위가 마디 전체를 덮을 때만 붙고, 반주 지우기·일부만 다시 만들기는 지움. 리하모니 때 지문이 그대로인 마디만 반주를 다시 만듦 (`REHARM_PLAN.md` 13장).
+  마디 틀에 붙어 있어서 음을 당기면 지문이 맞지 않게 되어 따라가지 않음. 불러올 때 글자 두 개가 아니면 버림.
 - 옛 형식(v1, v2)은 불러올 때 자동 변환. 읽을 수 없는 저장 데이터는 `tabEditorScore.unreadable`로 백업.
 - 브라우저 저장소 키: `tabEditorScore`, `tabEditorTheme`, `tabEditorView`, `tabEditorNotation`, `tabEditorOctave`,
   `tabEditorTone`, `tabEditorToneBrightness`, `tabEditorEq`, `tabEditorReverb`(리버브 0~100, 기본 0), `tabEditorTabAdvance`, `tabEditorGuitarConvert`(기타 변환 옵션),
@@ -298,7 +301,9 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
   고른 기호 그대로). Tab으로 목록에 들어가면 ↑↓·Enter·Esc가 목록 안에서만. 계산은 `reharm.js`.
   **구간 리하모니** (기획 12장): 기호 대신 구간을 고르면 방법마다 한 줄(텐션, 세컨더리 도미넌트, ii–V, 트라이톤, 경과 dim + "N곳",
   0곳은 누를 수 없음). 클릭 = 구간의 코드마다 그 방법을 앞에서부터 적용(되돌리기 한 번, 구간 그대로라 바로 반주 "만들기"로 그 구간 반주).
-  손대지 않은 구성음·반주가 따라 바뀌는 것은 3단계 (아직).
+  **반주 따라 바꾸기** (3-1단계, 기획 13장): 반주를 만든 뒤 리하모니를 적용하면, 코드가 바뀐 마디 중 손대지 않은 마디의 반주를 같은 패턴으로 새 코드에 맞게 다시 만듦
+  (되돌리기 한 번, 알림 끝에 "반주 N마디도 새 코드로 다시 만들었습니다"). 손으로 고친 마디, 이 기능 전에 만든 반주는 그대로 (알림에 마디 수).
+  손대지 않은 구성음이 따라 바뀌는 것(3-2단계, `ct` 표시)은 아직.
 - 악보: 조가 바뀌는 마디의 마디 번호 오른쪽에 조 이름(`.key-label`, 11px, 색 `--key-text` 초록). 마디 번호보다 3px 위
   (줄 첫 마디의 높은음자리표 꼭대기에 닿지 않게, 화면 테스트가 픽셀로 확인). 모든 모드·보기에서 보임. 조표(#·b 묶음)는 그리지 않음.
 
@@ -414,6 +419,7 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
    기획 `REHARM_PLAN.md` (정한 것: 코드 창 안 목록(A안), 코드 사이에 끼워 넣기(ii-V-I 등), 조는 사용자가 정하고 중간에 바꿈,
    손대지 않은 반주·구성음은 리하모니를 따라 바뀜). 0단계(조), 1단계(계산 `src/lib/reharm.js`, 기획 10장), 2단계(코드 창 "바꿔 볼 코드" 목록, 기획 11장) 끝남 (2026-12-13).
    구간 리하모니(기획 12장)도 끝남 (2026-12-13).
-   다음 3단계(구성음 `ct` 표시, 반주 패턴·지문 저장, 손대지 않은 구성음·반주가 따라 바뀜, 기획 6장).
+   3단계 중 3-1(반주 패턴·지문 저장, 손대지 않은 반주가 따라 바뀜, 기획 13장)도 끝남 (2026-12-13).
+   남은 것: 3-2(구성음 `ct` 표시, 손대지 않은 구성음이 따라 바뀜, 기획 6장).
 9. **추후 개선 (2026-12-13 사용자 메모)**: 코드 모드에서 반주법(패턴)을 여러 개 만들어 두고, 코드에 맞게 악보로 끌어다 넣는 기능.
    "구간을 정해서 반주 만들기"는 이미 됨 (반주 줄 "만들기"가 선택 구간을 따름).

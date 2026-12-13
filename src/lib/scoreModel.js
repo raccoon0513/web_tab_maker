@@ -8,9 +8,10 @@
 //   저장 형식: { version: 4, bpm, measures: Measure[], instrument?, source? }
 //     - instrument: 'guitar' | 'piano'. 없으면 기타 (예전 파일은 모두 기타)
 //     - source: MIDI에서 가져온 원곡 (구조는 midiImport.js 참고). 악보와 따로 보관
-//   Measure  : { id, timeSig: { num, den }, beats: Beat[], chords?, key? }
+//   Measure  : { id, timeSig: { num, den }, beats: Beat[], chords?, key?, accomp? }
 //     - chords: 코드 기호 [{ time, root, quality, bass? }] (chords.js). 없으면 코드 없음
 //     - key: 이 마디부터의 조 { tonic, mode } (keys.js). 없으면 앞 마디의 조 그대로
+//     - accomp: 반주 만들기가 쓴 패턴과 반주 음 지문 { pattern, sig } (accompany.js). 리하모니 때 손대지 않은 반주를 알아보는 데 씀
 //   Beat     : { time, duration, notes: Note[], tieId? }
 //     - time, duration: 틱 단위. time은 마디 안에서의 위치.
 //   Note     : { pitch, string?, sustain? }  또는 뮤트 { string, mute: true }
@@ -136,13 +137,22 @@ export const splitSpanByMeasures = (score, startAbs, duration) => {
 
 // --- 저장 / 불러오기 ---
 
+// 반주 표시(accomp)는 글자 두 개일 때만 남김
+const withAccomp = (m) => {
+  const out = { ...m };
+  delete out.accomp;
+  const a = m.accomp;
+  if (a && typeof a.pattern === 'string' && typeof a.sig === 'string') out.accomp = { pattern: a.pattern, sig: a.sig };
+  return out;
+};
+
 const normalizeMeasures = (measures) =>
-  measures.map((m, i) => withKey(withChords({
+  measures.map((m, i) => withAccomp(withKey(withChords({
     ...m,
     id: i + 1,
     timeSig: m.timeSig ? { num: m.timeSig.num, den: m.timeSig.den } : { ...DEFAULT_TIME_SIG },
     beats: (Array.isArray(m.beats) ? m.beats : []).map((b) => ({ ...b, notes: Array.isArray(b.notes) ? b.notes : [] })),
-  }, Array.isArray(m.chords) ? m.chords : []), m.key));
+  }, Array.isArray(m.chords) ? m.chords : []), m.key)));
 
 // v1(박 단위 소수, 4/4 고정, 마디 배열) -> v2
 const migrateV1 = (measures) =>

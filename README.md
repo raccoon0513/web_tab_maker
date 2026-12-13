@@ -34,7 +34,7 @@ Node.js 20.19 이상(또는 22.12 이상)이 필요합니다.
 npm install
 npm run dev       # 개발 서버: http://localhost:5173/web_tab_maker/
 npm run build     # dist/ 에 빌드
-npm test          # 테스트 57개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 59개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포
 ```
 
