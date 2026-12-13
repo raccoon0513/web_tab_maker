@@ -100,7 +100,7 @@ export const QUALITIES = [
   { id: '7b5', suffix: '7(b5)', intervals: [0, 4, 6, 10], degrees: [1, 3, 5, 7], group: '변화 화음' },
   { id: '7s5', suffix: '7(#5)', intervals: [0, 4, 8, 10], degrees: [1, 3, 5, 7], group: '변화 화음' },
   { id: 'NC', suffix: 'N.C.', label: 'N.C. (코드 없음)', intervals: [], degrees: [], group: '그 밖' },
-];
+];  
 export const NC = 'NC';
 const QUALITY_BY_ID = new Map(QUALITIES.map((q) => [q.id, q]));
 

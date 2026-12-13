@@ -25,7 +25,7 @@
 
 ```
 npm run dev       # 개발 서버
-npm test          # 테스트 53개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
+npm test          # 테스트 54개 (빌드 → 미리보기 서버 → Playwright). 처음엔 tests/README.md의 준비 단계 필요
 npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab_maker/)
 ```
 
@@ -41,6 +41,7 @@ npm run deploy    # 빌드 후 gh-pages 브랜치로 배포 (vite base: /web_tab
 | `src/index.css` | 모든 스타일. 맨 위에 **화면 목차**(어느 부분 = 어느 클래스), 테마 색 변수 |
 | `src/lib/scoreModel.js` | 악보 데이터 형식, 저장/불러오기, 옛 형식 변환, 시간(tick) 계산 |
 | `src/lib/chords.js` | 코드 기호: 근음·종류 표(`ROOT_CHOICES`, `QUALITIES`), 이름 쓰기·읽기(`chordName`, `parseChordName`), 구성음, 반음 옮기기, 악보 안의 자리(`setChordAt`, `flattenChords`, `layoutChords`), 음에서 코드 알아보기(`recognizeChord`) |
+| `src/lib/reharm.js` | 리하모니 계산 (`REHARM_PLAN.md` 3~5장, 10장): 고른 코드의 후보 `reharmCandidates`(텐션·대리·차용·세컨더리·도미넌트로·ii–V·트라이톤·경과 dim, 끼워 넣기 시간, 멜로디 검사), 적용 `applyReharm`, 조 안 자리 `degreeOf`, 멜로디 음 분류 `classifyNote` |
 | `src/lib/keys.js` | 조 (`REHARM_PLAN.md` 2장): 마디의 `key`, 코드 창 조 목록(`MAJOR_TONICS`, `MINOR_TONICS`), 이름(`keyName`), 마디의 조 `keyAt`, 조가 바뀌는 마디 `keyChanges`, 조 바꾸기 `setKeyAt`(앞과 같은 조는 지움) |
 | `src/lib/guitar.js` | 기타 지식: 튜닝, 프렛 계산, `noteId`, `playableOn`, 입력할 때 줄 고르기 `lowestFretString` |
 | `src/lib/scoreEdit.js` | 구간 편집: 시간표로 펼치기/다시 나누기, 지우기(자리 유지/당기기), 자리 만들기, 복사·붙여넣기, 음 하나 넣기 `addNoteAt`(마이크) |
@@ -400,4 +401,5 @@ Note    = { pitch, string?, sustain?, from?, acc? }  또는  { string, mute: tru
    `Alt+←→`는 브라우저 뒤로/앞으로라 쓰지 않음.
 8. **코드 리하모니제이션 (진행 중, 2026-12-08 사용자 결정 "A안")**: 실용음악 지식으로 코드를 바꿔 볼 후보를 코드 창에서 추천.
    기획 `REHARM_PLAN.md` (정한 것: 코드 창 안 목록(A안), 코드 사이에 끼워 넣기(ii-V-I 등), 조는 사용자가 정하고 중간에 바꿈,
-   손대지 않은 반주·구성음은 리하모니를 따라 바뀜). 0단계(조) 끝남. 다음 1단계(계산 `src/lib/reharm.js`, 기획 3~5장).
+   손대지 않은 반주·구성음은 리하모니를 따라 바뀜). 0단계(조), 1단계(계산 `src/lib/reharm.js`, 기획 10장, 2026-12-13) 끝남.
+   다음 2단계(코드 창 "바꿔 볼 코드" 칸, 적용, 소리, 되돌리기).
