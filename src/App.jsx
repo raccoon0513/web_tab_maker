@@ -976,18 +976,23 @@ export default function TabEditor() {
     }
     placeChordAt(pos, panel, { shape });
   };
-  // 악보 줄 밖(종이의 빈 곳)에 놓기: 마지막 줄 위쪽 끝보다 아래면 마지막 마디 뒤로 봄
-  const handlePaperDragOver = (e) => {
-    if (editorMode === 'CHORD' && e.dataTransfer.types.includes(CHORD_DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
+  // 악보 줄 밖(종이의 빈 곳과 종이 둘레 회색 바탕)에 놓기: 마지막 줄 위쪽 끝보다 아래면 마지막 마디 뒤로 봄.
+  //   줄이 꽉 차면 다음 줄 첫 마디가 올 자리는 종이 밖이라, 작업 영역 전체에서 받음
+  const isAfterLastLine = (e) => {
+    const last = lineElsRef.current.filter(Boolean).at(-1);
+    return !!last && e.clientY >= last.getBoundingClientRect().top;
   };
-  const handlePaperDrop = (e) => {
+  const handleWorkspaceDragOver = (e) => {
+    if (editorMode !== 'CHORD' || !e.dataTransfer.types.includes(CHORD_DRAG_TYPE) || !isAfterLastLine(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+  const handleWorkspaceDrop = (e) => {
     if (editorMode !== 'CHORD') return;
     const raw = e.dataTransfer.getData(CHORD_DRAG_TYPE);
     if (!raw) return;
     e.preventDefault();
-    const lines = lineElsRef.current.filter(Boolean);
-    const last = lines[lines.length - 1];
-    if (last && e.clientY >= last.getBoundingClientRect().top) handleDropChord(null, JSON.parse(raw));
+    if (isAfterLastLine(e)) handleDropChord(null, JSON.parse(raw));
   };
   // [start, end) 안의 기호 지우기. 지운 개수
   const removeChordsIn = (start, end) => {
@@ -3106,7 +3111,7 @@ export default function TabEditor() {
 
       {/* 작업 영역: 회색 바탕 위의 악보 종이 (코드 모드면 오른쪽에 코드 창) */}
       <div className="workspace-row" ref={workspaceRowRef}>
-      <div className="workspace">
+      <div className="workspace" onDragOver={handleWorkspaceDragOver} onDrop={handleWorkspaceDrop}>
         <div className="main-column">
         {/* 원곡 정보는 악보 보기에서만 */}
         {source && !isTutorialView && (
@@ -3120,7 +3125,7 @@ export default function TabEditor() {
             원곡이 커서 브라우저에 자동 저장하지 못했습니다. 닫기 전에 저장 버튼으로 파일을 받아 두세요.
           </p>
         )}
-        <div className="score-paper" ref={scoreAreaRef} onDragOver={handlePaperDragOver} onDrop={handlePaperDrop}>
+        <div className="score-paper" ref={scoreAreaRef}>
           {/* 재생 진행 바 (재생 중에만 표시, 위치는 updatePlayhead가 매 프레임 갱신) */}
           <div ref={playheadRef} className="playhead" />
           {isTutorialView ? (

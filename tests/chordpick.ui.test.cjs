@@ -181,5 +181,42 @@ const assert = require('assert');
   await page.keyboard.press('Enter');
   assert.deepEqual(await symbols(), [[1, 0, 'C/E']]);
 
+  // --- 줄이 꽉 찬 악보: 종이 밖 회색 바탕(다음 줄 첫 마디가 올 자리)에 놓아도 마디를 붙임 (2026-12-15 사용자 요청) ---
+  await page.setViewportSize({ width: 1960, height: 900 });
+  const full = [['C', 'maj', 48, 52, 55], ['G', 'maj', 55, 59, 62], ['A', 'm', 57, 60, 64], ['E', 'm', 52, 55, 59]].map(([root, quality, ...ps], i) => ({
+    id: i + 1, timeSig: { num: 4, den: 4 }, chords: [{ time: 0, root, quality }],
+    beats: [{ time: 0, duration: 192, notes: ps.map(pitch => ({ pitch })) }],
+  }));
+  await open({ version: 4, bpm: 120, instrument: 'piano', measures: full }, { tabEditorChordSymbolOnly: '0' });
+  assert.equal(await page.locator('.score-line').count(), 1, '네 마디가 한 줄');
+  // 작업 영역 기준 자리: below = 첫 마디 x, 종이 아래 80px / above = 종이 위 회색 바탕
+  const grey = await page.evaluate(() => {
+    const w = document.querySelector('.workspace').getBoundingClientRect();
+    const paper = document.querySelector('.score-paper').getBoundingClientRect();
+    return { below: { x: paper.left - w.left + 100, y: paper.bottom - w.top + 80 }, above: { x: paper.left - w.left + 100, y: (paper.top - w.top) / 2 }, height: w.height };
+  });
+  assert.ok(grey.below.y < grey.height, '종이 아래에 회색 바탕이 있음');
+  const before = await saved();
+  // 종이 위 회색 바탕은 놓을 수 없는 곳: 그대로
+  await page.dragAndDrop('.chord-roots .chord-item:text-is("F")', '.workspace', { targetPosition: grey.above });
+  await page.waitForTimeout(60);
+  assert.deepEqual(await saved(), before, '위쪽에 놓으면 그대로');
+  await page.dragAndDrop('.chord-roots .chord-item:text-is("F")', '.workspace', { targetPosition: grey.below });
+  await page.waitForTimeout(80);
+  assert.equal((await saved()).measures.length, 5, '회색 바탕에 놓으면 새 마디');
+  assert.deepEqual((await symbols()).at(-1), [5, 0, 'F']);
+  assert.deepEqual(await notesAt(4, 0), [53, 57, 60]);
+  assert.equal(await pos(), '5마디 1박');
+  assert.equal(await page.locator('.score-line').count(), 2, '새 마디는 다음 줄');
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.click('button[title="어두운 화면으로"]');
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: output(`chorddrop_newline_${theme}.png`) });
+  }
+  await page.click('button[title="밝은 화면으로"]');
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(60);
+  assert.deepEqual((await saved()).measures, before.measures, '되돌리기 한 번에 마디와 코드');
+
   console.log(errs.join('\n') || 'chord pick UI tests passed'); await b.close();
 })().catch(e => { console.log('FAIL', e.message); process.exit(1); });

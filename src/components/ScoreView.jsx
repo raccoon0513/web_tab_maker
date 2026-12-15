@@ -238,7 +238,7 @@ export default function ScoreView({
               const raw = e.dataTransfer.getData(CHORD_DRAG_TYPE);
               if (!raw) return;
               e.preventDefault();
-              e.stopPropagation();   // 악보 종이(App)의 "빈 곳에 놓기"와 겹치지 않게
+              e.stopPropagation();   // 작업 영역(App)의 "빈 곳에 놓기"와 겹치지 않게
               const pos = posAt(e.clientX, e.clientY, li, false);
               if (pos) { onDropChord(pos, JSON.parse(raw)); return; }
               // 마지막 줄의 마지막 마디 뒤 빈 곳 = 마디를 하나 붙여서 넣기 (pos = null)
