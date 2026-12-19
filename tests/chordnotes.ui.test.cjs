@@ -1,7 +1,8 @@
 // 실행: npm test (tests/README.md 참고)
-// 코드 모드 4단계: "코드 표기만"을 끄면 구성음도 넣음 (기본형, 근음 = 입력 옥타브의 C~B, 길이 = 퀀타이즈 한 칸),
+// 코드 구성음 넣기: "코드 표기만"을 끄면 구성음도 넣음 (기본형, 근음 = 입력 옥타브의 C~B, 길이 = 퀀타이즈 한 칸),
 // 넣은 음이 골라진 채로 ↑↓·-/=·Delete, 피아노 Alt+↑↓ 전위(기호는 슬래시 표기로). 기타는 모양의 줄·프렛
 const { BASE_URL, output } = require('./support/env.cjs');
+const { clickLane } = require('./support/lane.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
 (async () => {
@@ -21,8 +22,8 @@ const assert = require('assert');
     await seed(data, extra);
     await page.reload(); await page.waitForTimeout(300);
     await page.click('body', { position: { x: 5, y: 5 } });
-    await page.keyboard.press('a');
     assert.equal(await page.locator('.chord-panel').count(), 1);
+    await clickLane(page, 1);   // 키가 코드 구역에 들게
   };
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('tabEditorScore')));
   const key = async (k) => { await page.keyboard.press(k); await page.waitForTimeout(40); };
@@ -45,7 +46,7 @@ const assert = require('assert');
   assert.deepEqual(await pitchesAt(0, 0), [48, 52, 55]);
   assert.equal(await durAt(0, 0), 192);
   assert.deepEqual(await symbols(), [[1, 0, 'C']]);
-  assert.equal(await page.locator('.chord-panel').count(), 1, 'still chord mode');
+  assert.ok((await page.textContent('.statusbar')).includes('코드 구역'), 'still in the chord lane');
   // 넣은 음이 골라져 있음: ↑ = 반음, Shift+↑ = 옥타브, ↓로 돌아옴
   await key('ArrowUp');
   assert.deepEqual(await pitchesAt(0, 0), [49, 53, 56]);
@@ -100,7 +101,7 @@ const assert = require('assert');
   assert.deepEqual(await pitchesAt(0, 48), [67, 69, 72, 76, 79]);
   assert.equal(await durAt(0, 48), 48);
   assert.deepEqual(await symbols(), [[1, 48, 'Am7/G']]);
-  // Esc = 선택 풀기 → ↑는 음을 안 옮김
+  // Esc = 선택을 풀고 음 쪽으로 → ↑는 음을 안 옮김 (입력 길이만)
   await page.click('body', { position: { x: 5, y: 5 } });
   await key('Escape'); await key('ArrowUp');
   assert.deepEqual(await pitchesAt(0, 48), [67, 69, 72, 76, 79]);
@@ -111,7 +112,7 @@ const assert = require('assert');
   await page.click('.chord-symbol-only');
   await page.click('.chord-qualities .chord-item:text-is("min")');
   await page.click('body', { position: { x: 5, y: 5 } });
-  await key('n'); await key('Enter');
+  await page.click('.chord-roots .chord-item:text-is("A")'); await key('Enter');
   assert.equal((await saved()).measures[0].beats.filter(x => x.time === 144).length, 0, 'symbol only');
   assert.deepEqual(await symbols(), [[1, 48, 'Am7/G'], [1, 96, 'N.C.'], [1, 144, 'Am']]);
 
@@ -129,9 +130,6 @@ const assert = require('assert');
   assert.notDeepEqual(await notesAt(0, 0), ['1:64', '2:60', '3:55', '4:52', '5:48']);
   await key('Control+z');
   assert.deepEqual(await notesAt(0, 0), ['1:64', '2:60', '3:55', '4:52', '5:48']);
-  // A로 나오기
-  await key('a');
-  assert.equal(await page.locator('.chord-panel').count(), 0);
 
   console.log(errs.join('\n') || 'chord notes UI tests passed'); await b.close();
 })().catch(e => { console.log('FAIL', e.message); process.exit(1); });

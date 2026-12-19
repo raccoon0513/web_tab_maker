@@ -2,6 +2,7 @@
 // 조 (REHARM_PLAN.md 2장): 코드 창 맨 위 조 줄. 커서가 있는 마디부터 바꿈, 첫 줄(조 없음 / 앞과 같음),
 // 악보의 조 이름(마디 번호 오른쪽, 다른 색), 알림 문구, 되돌리기 한 번, 새로고침해도 그대로, 밝은·어두운 화면
 const { BASE_URL, output } = require('./support/env.cjs');
+const { clickLane } = require('./support/lane.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
 (async () => {
@@ -23,9 +24,8 @@ const assert = require('assert');
     localStorage.setItem('tabEditorScore', JSON.stringify(d));
   }, { version: 4, bpm: 100, instrument: 'piano', measures: song });
   await page.reload(); await page.waitForTimeout(300);
-  await page.click('body', { position: { x: 5, y: 5 } });
-  await page.keyboard.press('a');
   assert.equal(await page.locator('.chord-panel').count(), 1);
+  await clickLane(page, 1);   // ←→가 한 마디씩 (코드 퀀타이즈 기본 = 마디)
 
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('tabEditorScore')));
   const keysSaved = async () => (await saved()).measures.map((m, i) => (m.key ? `${i + 1}:${m.key.tonic}:${m.key.mode}` : null)).filter(Boolean);
@@ -149,13 +149,16 @@ const assert = require('assert');
   await key('Control+z');
   assert.deepEqual(await keysSaved(), ['1:E:minor']);
 
-  // 새로고침해도 그대로. 다른 모드에서도 악보에 조 이름이 보임
+  // 새로고침해도 그대로. 코드 창을 접어도 악보에 조 이름이 보임
   await pick('G:major');
   for (let i = 0; i < 4; i++) await key('ArrowRight');
   await pick('E:minor');
   await page.reload(); await page.waitForTimeout(300);
   assert.deepEqual(await labels(), ['G장조', 'E단조']);
-  assert.equal(await page.locator('.chord-panel').count(), 0, 'chord mode off after reload');
+  await page.click('.chord-panel-fold'); await page.waitForTimeout(80);
+  assert.equal(await page.locator('.chord-panel').count(), 0, 'folded');
+  assert.deepEqual(await labels(), ['G장조', 'E단조']);
+  await page.click('.chord-panel-fold');
   // TAB만 보기에서도 마디 번호 줄에
   await page.evaluate(() => localStorage.setItem('tabEditorView', 'tab'));
   await page.reload(); await page.waitForTimeout(300);
@@ -164,8 +167,6 @@ const assert = require('assert');
   await page.reload(); await page.waitForTimeout(300);
 
   // 어두운 화면: 조 이름 색이 바뀜
-  await page.click('body', { position: { x: 5, y: 5 } });
-  await page.keyboard.press('a');
   await page.click('button[title="어두운 화면으로"]'); await page.waitForTimeout(100);
   assert.equal(await page.$eval('.key-label', e => getComputedStyle(e).fill), 'rgb(92, 199, 156)');
   await page.screenshot({ path: output('key_dark.png') });

@@ -214,7 +214,7 @@ export const chordPitches = (chord, rootPitch) => {
 };
 
 // 구성음 넣기의 높이 (CHORD_MODE_PLAN.md 7장): 근음 = cBase(어느 옥타브의 C) 위의 그 근음, 슬래시 베이스는 그 아래.
-//   [low, high](악기 음역) 밖이면 옥타브째 옮김. 코드 모드 "코드 표기만"을 끄고 넣을 때와 리하모니 따라 바꾸기가 같이 씀
+//   [low, high](악기 음역) 밖이면 옥타브째 옮김. 코드 창 "코드 표기만"을 끄고 넣을 때와 리하모니 따라 바꾸기가 같이 씀
 export const placedChordPitches = (chord, cBase, low, high) => {
   let pitches = chordPitches(chord, cBase + pitchClassOf(chord.root));
   while (pitches.length && Math.min(...pitches) < low) pitches = pitches.map((x) => x + 12);
@@ -277,7 +277,7 @@ export const withBassPc = (chord, pc) => {
   return { ...rest, bass: chordToneName(chord, p) };
 };
 
-// --- 음에서 코드 알아보기 (코드 모드에서 악보의 한 열을 클릭할 때) ---
+// --- 음에서 코드 알아보기 (악보의 한 열을 클릭할 때, 코드 창에 보여 줌) ---
 // pitches = MIDI 번호들, 맨 아래 음 = 베이스. 근음은 꼭 있어야 하고, 완전5도(3도가 있는 코드만. sus는 5도가 있어야 함)와
 // 11·13 코드의 9도는 없어도 됨.
 // 베이스가 구성음이면 전위(C/E), 아니면 베이스를 뺀 나머지로 보고 슬래시 코드(C/D).

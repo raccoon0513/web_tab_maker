@@ -131,12 +131,11 @@ const assert = require('assert');
   assert.deepEqual(await chords(), [[1, 0, 'C'], [1, 96, 'F'], [2, 0, 'G7']]);
   assert.ok(/코드 기호 3개도 음과 같이 옮겼습니다/.test(await status()), await status());
 
-  // 보이는 모드: 입력·TAB 입력·코드 (선택 모드에는 없음)
+  // 보이는 모드: 입력·TAB 입력 (선택 모드에는 없음)
   await page.click('body', { position: { x: 5, y: 5 } });
   await key(']'); assert.equal(await page.locator(toggle).count(), 1, 'TAB');
   await key(']'); await key('`'); assert.equal(await page.locator(toggle).count(), 0, 'SELECT');
-  await key('`'); await key('a'); assert.equal(await page.locator('.chord-panel').count(), 1);
-  assert.equal(await page.locator(toggle).count(), 1, 'CHORD');
+  await key('`'); assert.equal(await page.locator(toggle).count(), 1, 'INPUT');
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.click('button[title="어두운 화면으로"]');
     await page.waitForTimeout(100);

@@ -1,7 +1,9 @@
 // 실행: npm test (tests/README.md 참고)
-// 코드 모드: A 키, 오른쪽 코드 창(근음·종류·검색·그림·토글·퀀타이즈), 기호 넣기(Enter·끌어다 놓기. 클릭은 커서만),
-// 기호 고르기·바꾸기·반음·지우기, 구간 지우기, 되돌리기. 열 클릭으로 코드 알아보기·목록 끌기는 chordpick.ui.test.cjs
+// 코드 창(근음·종류·검색·그림·토글·퀀타이즈, 접기)과 기호 넣기(Enter·끌어다 놓기. 클릭은 커서만),
+// 기호 고르기·바꾸기·반음·지우기, 구간 지우기, 되돌리기. 열 클릭으로 코드 알아보기·목록 끌기는 chordpick.ui.test.cjs,
+// 코드 구역과 음 구역 나누기는 chordzone.ui.test.cjs
 const { BASE_URL, output } = require('./support/env.cjs');
+const { clickLane } = require('./support/lane.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
 (async () => {
@@ -23,24 +25,33 @@ const assert = require('assert');
   const mode = () => page.$eval('#toolbar-modes button[aria-pressed="true"]', e => e.textContent);
   const current = () => page.textContent('.chord-current');
   const lineWidth = () => page.$eval('.score-line', e => e.getBoundingClientRect().width);
-  // 줄 폭은 창 폭을 따라감 (코드 창이 없을 때의 폭을 재 두고, 창이 열리면 그보다 280px 좁음)
-  let fullWidth = 0;
   const pressedIn = (sel) => page.$$eval(`${sel} .chord-item[aria-pressed="true"]`, es => es.map(e => e.textContent));
   // 퀀타이즈 버튼 묶음: 눌린 단위, 단위 고르기, 버튼마다 음표 그림(없으면 글자)
   const quant = () => page.getAttribute('.chord-quantize button[aria-pressed="true"]', 'data-unit');
   const pickQuant = (unit) => page.click(`.chord-quantize button[data-unit="${unit}"]`);
   const quantGlyphs = () => page.$$eval('.chord-quantize button', es => es.map(e => e.textContent));
 
-  // A: 컴퓨터 건반 입력이 켜져 있으면 안 됨 (A는 건반 키가 아니라 음도 안 들어감)
+  // 코드 모드는 없어짐 (2026-12-19): 버튼 셋, A를 눌러도 그대로, 코드 창은 건반과 같이 보임
+  assert.deepEqual(await page.$$eval('#toolbar-modes button', es => es.map(e => e.textContent)), ['입력', '선택', 'TAB 입력']);
   await page.keyboard.press('a');
-  assert.equal(await mode(), '입력'); assert.equal(await page.locator('.chord-panel').count(), 0);
-  fullWidth = await lineWidth();
-  assert.ok(fullWidth > 1200, `line follows window: ${fullWidth}`);
-  await page.keyboard.press('Alt+k'); await page.keyboard.press('a');
-  assert.equal(await mode(), '코드');
+  assert.equal(await mode(), '입력');
   assert.equal(await page.locator('.chord-panel').count(), 1);
-  assert.equal(await page.locator('.key-panel').count(), 0, 'no piano keys panel');
-  assert.equal(await lineWidth(), fullWidth - 280, 'score narrows');
+  assert.equal(await page.locator('.key-panel').count(), 1, 'piano keys stay');
+  // 접기: 창이 없어지고 악보가 280px 넓어짐, 다시 펴면 돌아옴
+  const openWidth = await lineWidth();
+  await page.click('.chord-panel-fold[aria-label="코드 창 접기"]');
+  assert.equal(await page.locator('.chord-panel').count(), 0);
+  const fullWidth = await lineWidth();
+  assert.ok(fullWidth > 1200, `line follows window: ${fullWidth}`);
+  assert.equal(fullWidth, openWidth + 280, 'score widens when folded');
+  await page.click('.chord-panel-fold[aria-label="코드 창 펴기"]');
+  assert.equal(await lineWidth(), openWidth);
+  // 모드를 바꿔도 줄 폭은 그대로
+  for (const name of ['선택', 'TAB 입력', '입력']) {
+    await page.click(`#toolbar-modes button:text-is("${name}")`);
+    assert.equal(await page.locator('.chord-panel').count(), 1, name);
+    assert.equal(await lineWidth(), openWidth, name);
+  }
   // 창은 도구 줄 바로 아래에서 상태 줄 바로 위까지
   const geo = await page.evaluate(() => {
     const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -54,9 +65,11 @@ const assert = require('assert');
   assert.deepEqual(await quantGlyphs(), ['', '', '', '']);
   assert.equal(await current(), 'C');
 
-  // 근음 키(고르기만): B = G, 종류 클릭 → GM7
+  // 근음·종류 클릭(고르기만) → GM7
+  const root = (name) => page.click(`.chord-roots .chord-item:text-is("${name}")`);
+  await clickLane(page, 1);
   const before = JSON.stringify(await saved());
-  await page.keyboard.press('b');
+  await root('G');
   assert.deepEqual(await pressedIn('.chord-roots'), ['G']);
   await page.click('.chord-qualities .chord-item:text-is("M7")');
   assert.equal(await current(), 'GM7');
@@ -66,9 +79,11 @@ const assert = require('assert');
   assert.deepEqual(await chordsIn(0), [[0, 'G', 'M7', '']]);
   assert.equal(await pos(), '2마디 1박');
   assert.deepEqual(await page.$$eval('.chord-symbol', es => es.map(e => e.textContent)), ['GM7']);
-  // 같은 칸에 다시 넣으면 바뀜 (검은 건반 근음은 C#, Eb, F#, Ab, Bb로)
+  // ←로 돌아오면 그 칸의 기호가 골라지고, 근음을 고르면 바로 바뀜 (검은 건반 근음은 C#, Eb, F#, Ab, Bb로)
   await page.keyboard.press('ArrowLeft'); assert.equal(await pos(), '1마디 1박');
-  await page.keyboard.press('h'); assert.equal(await current(), 'AbM7');
+  assert.equal(await page.locator('.chord-symbol.is-selected').count(), 1);
+  await root('G#/Ab'); assert.equal(await current(), 'AbM7');
+  assert.deepEqual(await chordsIn(0), [[0, 'Ab', 'M7', '']]);
   await page.keyboard.press('Enter');
   assert.deepEqual(await chordsIn(0), [[0, 'Ab', 'M7', '']]);
 
@@ -94,13 +109,12 @@ const assert = require('assert');
   await page.fill('.chord-search', ''); await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BODY', 'Esc leaves search');
 
-  // 악보 클릭 = 커서만 그 칸(박)으로 (넣지 않음). 음 하나뿐인 열은 코드를 알아볼 수 없다고 알림. Enter로 넣기
-  await page.keyboard.press('z'); await page.click('.chord-qualities .chord-item:text-is("7")');
+  // 오선보 클릭 = 커서만 그 자리로 (넣지 않음, 음 쪽으로 돌아옴). 음 하나뿐인 열이면 창은 그대로. Enter로 넣기
+  await root('C'); await page.click('.chord-qualities .chord-item:text-is("7")');
   const second = await page.evaluate(() => { const r = document.querySelectorAll('.vf-layer .vf-stavenote')[1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
   await page.mouse.click(second.x, second.y);
   assert.deepEqual(await chordsIn(0), [[0, 'Ab', 'M7', '']], 'click does not insert');
   assert.equal(await pos(), '1마디 2박');
-  assert.ok((await page.textContent('.status-message')).includes('알아볼 수 없습니다'), await page.textContent('.status-message'));
   assert.equal(await current(), 'C7', 'panel unchanged');
   await page.keyboard.press('Enter');
   assert.deepEqual(await chordsIn(0), [[0, 'Ab', 'M7', ''], [48, 'C', '7', '']]);
@@ -125,10 +139,10 @@ const assert = require('assert');
   await page.keyboard.press('Control+z');
   assert.deepEqual(await chordsIn(0), [[0, 'A#', 'm7', ''], [48, 'C', '7', '']]);
 
-  // 구간 지우기: 2마디 1박부터 Shift+→ (박 단위) → Delete = 구간 안의 기호만, 음은 그대로
-  await page.click('body', { position: { x: 5, y: 5 } });
-  await page.keyboard.press('Escape');
+  // 구간 지우기: 2마디 2박부터 Shift+→ (박 단위) → Delete = 구간 안의 기호만, 음은 그대로
   assert.equal(await pos(), '1마디 1박', 'undo puts cursor back');
+  await clickLane(page, 1);
+  assert.equal(await pos(), '1마디 1박');
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');   // 1마디 1박 → 2마디 2박
   assert.equal(await pos(), '2마디 2박');
   await page.keyboard.press('Shift+ArrowRight');
@@ -144,7 +158,7 @@ const assert = require('assert');
   assert.deepEqual(await chordsIn(1), []);
 
   // 그림을 악보로 끌어다 놓기: 2마디 첫 음 자리
-  await page.keyboard.press('n');                       // A (종류는 앞에서 고른 m7 그대로)
+  await root('A'); await page.click('.chord-qualities .chord-item:text-is("m7")');
   const target = await page.evaluate(() => {
     const ov = document.querySelector('.score-overlay').getBoundingClientRect();
     const r = document.querySelectorAll('.vf-layer .vf-stavenote')[4].getBoundingClientRect();
@@ -174,22 +188,6 @@ const assert = require('assert');
   await page.screenshot({ path: output('chordmode_dark.png') });
   await page.click('button[title="밝은 화면으로"]');
 
-  // A로 나오기: 창 닫힘, 악보 폭 원래대로. 다른 모드에서는 기호를 클릭해도 고르지 않음
-  await page.keyboard.press('a');
-  assert.equal(await mode(), '입력');
-  assert.equal(await page.locator('.chord-panel').count(), 0);
-  assert.equal(await page.locator('.chord-quantize').count(), 0);
-  assert.equal(await lineWidth(), fullWidth);
-  await page.click('.chord-symbol:text-is("Am7")');
-  assert.equal(await page.locator('.chord-symbol.is-selected').count(), 0);
-  // 툴바 버튼으로도 들어감. 컴퓨터 건반이 켜져 있어도 코드 모드에서는 A로 나옴
-  await page.click('#toolbar-modes button:text-is("코드")');
-  assert.equal(await page.locator('.chord-panel').count(), 1);
-  await page.keyboard.press('Alt+k');
-  await page.keyboard.press('a');
-  assert.equal(await mode(), '입력');
-  await page.keyboard.press('a');
-  assert.equal(await mode(), '입력', '건반이 켜져 있으면 A로 들어가지 않음');
 
   console.log(errs.join('\n') || 'chord mode UI tests passed'); await b.close();
 })().catch(e => { console.log('FAIL', e.message); process.exit(1); });

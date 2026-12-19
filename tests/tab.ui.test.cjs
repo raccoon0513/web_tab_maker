@@ -52,8 +52,8 @@ const assert = require('assert');
     assert.equal(await page.locator('.fret-dot').count(), 4);
 
     // 자동 전진 켜기
-    await page.click('.advance-toggle');
-    assert.equal(await page.getAttribute('.advance-toggle', 'aria-pressed'), 'true');
+    await page.click('.statusbar .advance-toggle');
+    assert.equal(await page.getAttribute('.statusbar .advance-toggle', 'aria-pressed'), 'true');
     await key('ArrowRight'); // 2박, 5번 줄
     await key('7');                       // 바로 전진
     assert.equal(await pos(), '1마디 3박');

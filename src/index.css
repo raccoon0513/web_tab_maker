@@ -9,7 +9,7 @@
      .toolbar                위쪽 도구 줄 (두 줄)
        .toolbar-break          도구 줄을 두 줄로 나누는 자리
        .tool-group             도구 묶음 하나 (아래 id로 구분)
-         #toolbar-modes          입력 / 선택 / TAB 입력 / 코드
+         #toolbar-modes          입력 / 선택 / TAB 입력
          #toolbar-playback       재생, 녹음, 정지, 메트로놈
          #toolbar-tempo          BPM, 박자 (.time-sig-slash = 분자/분모 사이 /)
          #toolbar-edit-length    1박으로, 다음 노트까지 (선택 모드)
@@ -38,8 +38,10 @@
                .score-measure          마디 하나의 표시 묶음
                  .measure-number         마디 번호
                  .key-label              조가 바뀌는 마디의 조 이름 (G장조). 마디 번호 오른쪽, 색 = --key-text
+                 .chord-lane             코드 구역: 악보 위 옅은 띠 (코드 기호 자리, 클릭·끌기를 음과 따로 받음).
+                                         .chord-lane-label 첫 줄 왼쪽 "코드", .chord-lane-range 띠에서 고른 칸이나 구간
                  .chord-symbol           코드 기호 (Am, G7). 맨 위 오선 위, TAB만 보기는 TAB 위
-                                         (.is-selected 코드 모드에서 고른 기호, .chord-symbol-box 그 테두리)
+                                         (.is-selected 고른 기호, .chord-symbol-box 그 테두리)
                  .score-cursor           커서: 다음 음이 들어갈 자리 (반투명 파란 막대)
                  .score-range            입력 모드 선택 구간 (커서 막대가 여러 열로 넓어진 것)
                  .tab-string-cursor      TAB 입력 모드의 현재 줄 (커서 자리 TAB 줄 위 작은 네모)
@@ -51,7 +53,9 @@
            .tutorial-view          튜토 화면 (.tutorial-canvas)
            .select-marquee         선택 모드에서 끌어서 만드는 네모 (걸린 음이 선택됨)
            .playhead               재생 위치 세로선
-     .chord-panel            코드 모드 오른쪽 창 (도구 줄과 상태 줄 사이에 붙어 있음)
+     .chord-panel-side       오른쪽 코드 창 자리 (도구 줄과 상태 줄 사이에 붙어 있음, 튜토에서만 없음. .is-folded 접음)
+     .chord-panel-fold       그 왼쪽 위 작은 접기 / 펴기 버튼 (접으면 "코드" 글자, .chord-panel-fold-text)
+     .chord-panel            코드 창 (모든 모드에서 보임)
        .chord-key-row          맨 위 조 줄: .chord-key 조 고르기 (커서가 있는 마디부터. 첫 줄 = 조 없음 / 앞과 같음)
        .chord-panel-top        윗줄: .chord-panel-info(.chord-current 지금 코드 이름, .chord-search 검색칸,
                                .chord-quantize-row 퀀타이즈(.chord-quantize 음표 그림 버튼 묶음: 마디 / 반 마디 / 박 / 반 박,
@@ -75,7 +79,8 @@
                                  .advance-toggle = TAB 입력 자동 전진 버튼, 같은 모양의 켜고 끄는 버튼에도 씀
                                  (켬 = 강조색 바탕, 끔 = 테두리만).
                                  .keyboard-input-toggle = 입력 모드 "컴퓨터 건반" 버튼, Alt+K,
-                                 .chord-follow-toggle = 입력·TAB 입력·코드 모드 "코드 같이" 버튼,
+                                 .chord-follow-toggle = 입력·TAB 입력 모드 "코드 같이" 버튼,
+                                 .chord-zone-cell = 키가 코드 구역에 들어가는 중이라는 안내,
                                  .mic-toggle = 입력 모드 "마이크" 버튼 (MIC_PLAN.md))
            .mic-meter              마이크가 켜져 있을 때 버튼 옆: .mic-level 소리 크기 막대(.mic-level-bar),
                                    .mic-note 지금 들리는 음 이름 (.is-held = 음으로 잡힌 동안, 아니면 흐리게)
@@ -115,6 +120,7 @@
   --play: #c4432f;          /* 진행 바, 녹음, 오류 */
   --moved: #8a3fc0;         /* 편곡이 옥타브를 옮긴 음 (선택 파랑, 오류 빨강과 구별) */
   --key-text: #1d7a58;      /* 악보의 조 이름 (코드 기호 검정, 마디 번호 회색과 구별) */
+  --chord-lane: rgba(44, 107, 176, 0.07);  /* 코드 구역 띠 (아래 악보 글자가 비치게 옅게) */
   --key-white: #f7f7f7;
   --key-black: #2a2d31;
   --roll-note: #2c6bb0;     /* 튜토리얼 막대와 눌린 건반 */
@@ -138,6 +144,7 @@
   --play: #ef6a52;
   --moved: #c08cf2;
   --key-text: #5cc79c;
+  --chord-lane: rgba(108, 163, 227, 0.1);
   --key-white: #c9ccd0;
   --key-black: #17181a;
   --roll-note: #5b98dd;
@@ -318,7 +325,7 @@ body {
   font-weight: 600;
 }
 
-/* --- 코드 모드 오른쪽 창 --- */
+/* --- 오른쪽 코드 창 --- */
 .workspace-row {
   flex: 1;
   display: flex;
@@ -326,15 +333,46 @@ body {
   min-width: 0;
 }
 .workspace-row > .workspace { min-width: 0; align-self: stretch; }
-.chord-panel {
+.chord-panel-side {
   position: sticky;
   top: var(--toolbar-h, 72px);
+  z-index: 3;
   flex: none;
   width: 280px;
   height: calc(100vh - var(--toolbar-h, 72px) - var(--statusbar-h, 28px));
+}
+.chord-panel-side.is-folded { width: 0; }
+/* 접기 버튼: 창 왼쪽 밖, 작업 영역의 빈 여백(24px) 위에 붙어 있어 악보를 가리지 않음 */
+.chord-panel-fold {
+  position: absolute;
+  left: -16px;
+  top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 16px;
+  min-height: 40px;
+  padding: 4px 0;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+  border-right: none;
+  border-radius: 4px 0 0 4px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.chord-panel-fold:hover { color: var(--text); background: var(--chrome-2); }
+.chord-panel-fold svg { flex: none; width: 12px; height: 12px; }
+.chord-panel-fold-text { writing-mode: vertical-rl; font-size: 11px; line-height: 14px; letter-spacing: 1px; }
+/* 아래에 건반·지판이 같이 있어 창이 낮아질 수 있음: 바꿔 볼 코드 목록이 먼저 줄고(두 줄까지), 그래도 모자라면 창을 스크롤 */
+.chord-panel {
+  width: 100%;
+  height: 100%;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
   background: var(--chrome);
   border-left: 1px solid var(--line);
 }
@@ -374,10 +412,11 @@ body {
   cursor: grab;
 }
 .chord-picture-staff svg { display: block; }
-.chord-panel-lists { flex: 1; min-height: 0; display: flex; }
+.chord-panel-lists { flex: 1 0 130px; min-height: 0; display: flex; }
 /* 바꿔 볼 코드: 그림과 근음·종류 열 사이. 여섯 줄쯤 넘으면 목록만 스크롤 */
 .chord-reharm {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 84px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -385,8 +424,8 @@ body {
   border-bottom: 1px solid var(--line);
 }
 .chord-reharm-title { padding: 0 4px; color: var(--muted); }
-.chord-reharm-list { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
-.chord-reharm-item { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 3px 6px; }
+.chord-reharm-list { min-height: 0; max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.chord-reharm-item { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 3px 6px; }
 .chord-reharm-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .chord-reharm-seq { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chord-reharm-new { font-weight: 600; }
@@ -394,9 +433,12 @@ body {
 .chord-reharm-method { flex: none; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .chord-reharm-count { color: var(--text); }
 .chord-reharm-item:disabled, .chord-reharm-item:disabled:hover { cursor: default; background: transparent; }
-/* 맨 아래 반주 줄: 패턴 고르기가 남는 너비를 씀 */
+/* 맨 아래 반주 줄: 패턴 고르기가 남는 너비를 씀. 낮은 창에서 스크롤해도 늘 맨 아래에 */
 .chord-accomp-row {
   flex: none;
+  position: sticky;
+  bottom: 0;
+  background: var(--chrome);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -445,6 +487,11 @@ body {
   font-size: 11px;
   font-weight: 600;
 }
+
+/* 코드 구역: 악보 위 옅은 띠. 고른 칸·구간은 커서와 같은 파랑 */
+.score-overlay .chord-lane { fill: var(--chord-lane); }
+.score-overlay .chord-lane-label { fill: var(--muted); font-size: 10px; user-select: none; }
+.score-overlay .chord-lane-range { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
 
 /* 코드 기호: 악보 글자색, 조금 굵게 */
 .score-overlay .chord-symbol {
@@ -751,7 +798,7 @@ kbd {
   font-family: Bravura, serif;
   font-size: 16px;
   line-height: 1;
-  transform: translateY(4px);   /* 음표 기호는 기준선 위로 솟아 있어서 가운데로 내림 */
+  transform: translateY(2px);   /* 음표 기호는 기준선 위로 솟아 있어서 가운데로 내림. 더 내리면 작은 버튼에서 머리 아래가 잘림 */
 }
 
 /* --- 단축키 안내 --- */

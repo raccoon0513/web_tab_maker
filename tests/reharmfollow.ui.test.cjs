@@ -3,6 +3,7 @@
 // 손으로 고친 마디는 그대로(알림), 코드와 반주가 되돌리기 한 번, 구간 리하모니도 같음, 밝은·어두운 화면 (3-1).
 // 구성음 (3-2, 14장): "코드 표기만"을 끄고 넣은 음에 ct, 리하모니에 손대지 않은 구성음이 새 코드로, 전위한(손댄) 구성음은 그대로, 되돌리기 한 번
 const { BASE_URL, output } = require('./support/env.cjs');
+const { clickLane } = require('./support/lane.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
 (async () => {
@@ -55,7 +56,6 @@ const assert = require('assert');
   };
 
   // --- 반주 만들기 (박마다 화음, 곡 전체): 마디마다 쓴 패턴과 지문이 저장됨 ---
-  await key('a');
   await page.click('.chord-quantize button[data-unit="half"]'); await page.waitForTimeout(80);
   await page.selectOption('.chord-accomp-pattern', 'beats');
   await page.click('.chord-accomp-make'); await page.waitForTimeout(150);
@@ -88,14 +88,12 @@ const assert = require('assert');
   assert.deepEqual(await saved(), made, '되돌리면 반주도 원래대로');
 
   // --- 손으로 고친 반주는 그대로: 입력 모드에서 2마디 2박 반주 음을 지움 ---
-  await key('Escape');
-  await key('a');   // 입력 모드
+  await key('Escape');   // 음 쪽으로 (입력 모드)
   await goTo(2, 2);
   await key('Backspace');
   const edited = await saved();
   assert.equal(edited[1].beats.filter(bt => bt.notes.some(n => n.acc)).length, 3, '반주 비트 하나 지움');
   assert.deepEqual(melodyOf(edited), melodyOf(made), '멜로디는 그대로');
-  await key('a');   // 코드 모드
   await page.click('.chord-symbol:text-is("C")'); await page.waitForTimeout(100);
   await clickRow('CM7', '텐션');
   assert.equal(await status(), '코드를 바꿨습니다: CM7 (텐션). 반주 1마디는 그대로 두었습니다 (손으로 고친 반주).');
@@ -109,7 +107,7 @@ const assert = require('assert');
   // --- 구간 리하모니 (1~4마디 텐션): 손대지 않은 세 마디만 따라감 ---
   await key('Escape');
   await page.click('.chord-quantize button[data-unit="measure"]'); await page.waitForTimeout(80);
-  await goTo(1, 1);
+  await clickLane(page, 1);
   for (let i = 0; i < 3; i++) await key('Shift+ArrowRight');
   assert.ok((await page.textContent('.statusbar')).includes('선택 16박'));
   await clickRow('FM7 → CM7 → Dm7 → G7', '텐션');
@@ -129,7 +127,6 @@ const assert = require('assert');
   // --- 새로고침해도 표시가 남아 따라감 ---
   await page.reload(); await page.waitForTimeout(300);
   await page.click('body', { position: { x: 5, y: 5 } });
-  await key('a');
   await page.click('.chord-symbol:text-is("Dm")'); await page.waitForTimeout(100);
   await clickRow('Dm7', '텐션');
   assert.match(await status(), /반주 1마디도 새 코드로 다시 만들었습니다\.$/);
@@ -145,7 +142,7 @@ const assert = require('assert');
   }, { version: 4, bpm: 100, instrument: 'piano', measures: [{ id: 1, timeSig: ts, key: { tonic: 'C', mode: 'major' }, beats: [] }] });
   await page.reload(); await page.waitForTimeout(300);
   await page.click('body', { position: { x: 5, y: 5 } });
-  await key('a');
+  await clickLane(page, 1);
   await page.click('.chord-quantize button[data-unit="measure"]'); await page.waitForTimeout(80);
   assert.equal(await page.getAttribute('.chord-symbol-only', 'aria-pressed'), 'false');
   const enterChord = async (name) => {
@@ -182,7 +179,7 @@ const assert = require('assert');
 
   // 구간 (1~4마디 텐션): 손대지 않은 세 곳만 따라가고, 전위한 2마디는 그대로
   await key('Escape');
-  await goTo(1, 1);
+  await clickLane(page, 1);
   for (let i = 0; i < 3; i++) await key('Shift+ArrowRight');
   assert.ok((await page.textContent('.statusbar')).includes('선택 16박'));
   const tensionRow = await page.$$eval('.chord-reharm-item', es => es.findIndex(e => e.querySelector('.chord-reharm-method').textContent.startsWith('텐션')));

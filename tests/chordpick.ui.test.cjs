@@ -1,5 +1,5 @@
 // 실행: npm test (tests/README.md 참고)
-// 코드 모드 창 다듬기 (2026-12-05 사용자 요청): 창 순서(이름 → 검색 → 퀀타이즈 → 코드 표기만), 종류 열 maj·min, 묶음 이름 없음,
+// 코드 창 다듬기 (2026-12-05 사용자 요청): 창 순서(이름 → 검색 → 퀀타이즈 → 코드 표기만), 종류 열 maj·min, 묶음 이름 없음,
 // 악보 클릭 = 그 열의 코드 알아보기 (기타는 그 열의 운지 그림), 그림·근음·종류·모양 끌어다 놓기,
 // 마지막 마디 뒤 빈 곳에 놓으면 마디를 붙임, 켜진 토글 버튼은 강조색
 const { BASE_URL, output } = require('./support/env.cjs');
@@ -19,7 +19,6 @@ const assert = require('assert');
     }, [data, extra]);
     await page.reload(); await page.waitForTimeout(300);
     await page.click('body', { position: { x: 5, y: 5 } });
-    await page.keyboard.press('a');
     assert.equal(await page.locator('.chord-panel').count(), 1);
   };
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('tabEditorScore')));
@@ -101,9 +100,10 @@ const assert = require('assert');
   assert.deepEqual(await page.locator('.chord-box-mark').allTextContents(), ['x', 'x', 'o', 'o']);
   assert.equal(await page.locator('.chord-box-dot').count(), 2);
   assert.equal(await page.locator('.chord-shape-item[aria-pressed="true"]').count(), 0);
-  // 음 하나뿐인 열: 알아볼 수 없음 (창은 그대로)
+  // 음 하나뿐인 열: 커서만 옮기고 창은 그대로 (멜로디를 고칠 때 알림이 뜨지 않게)
   await clickNote(2);
-  assert.ok(/알아볼 수 없습니다/.test(await status()), await status());
+  assert.ok(!/알아볼 수 없습니다/.test(await status()), await status());
+  assert.equal(await pos(), '1마디 4박');
   assert.equal(await current(), 'C');
 
   // 그림 끌기 → 마지막 줄 아래 빈 곳: 2마디를 붙이고 첫 박에 C + 그 운지(x3x010)

@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const assert = require('assert');
 (async () => {
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-  const page = await b.newPage({ viewport: { width: 1400, height: 900 } }); const errs = []; page.on('pageerror', e => errs.push(e.message));
+  const page = await b.newPage({ viewport: { width: 1680, height: 900 } }); const errs = []; page.on('pageerror', e => errs.push(e.message));
   await page.goto(BASE_URL);
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('tabEditorScore', JSON.stringify({ version: 3, bpm: 240, measures: [
     { id: 1, timeSig: { num: 4, den: 4 }, beats: [0, 48, 96, 144].map(t => ({ time: t, duration: 48, notes: [{ pitch: 64, string: 1 }, { pitch: 45, string: 5 }] })) },
@@ -65,8 +65,7 @@ const assert = require('assert');
   assert.deepEqual(await perStave(), [4, 1, 0, 4, 1, 0, 1, 1, 0], 'both: each staff its own rhythm, TAB untouched');
   // 오선보만 보기에서 3마디(왼손만, 2~4박은 두 오선 어디에도 새 기호가 없음): 커서가 박마다 오른쪽으로
   await page.click('button:text-is("오선보")'); await page.waitForTimeout(100);
-  await page.click('body', { position: { x: 5, y: 5 } }); await page.keyboard.press('a');
-  assert.equal(await page.locator('.chord-panel').count(), 1);
+  await page.click('body', { position: { x: 5, y: 5 } });
   const m3 = await page.evaluate(() => { const r = document.querySelectorAll('.vf-layer .vf-stave')[4].getBoundingClientRect(); return { x: r.x + 12, y: r.y + r.height / 2 }; });
   await page.mouse.click(m3.x, m3.y); await page.waitForTimeout(80);
   const where = async () => ({ pos: (await page.textContent('.statusbar')).match(/위치\s*(\d+마디 [\d.]+박)/)[1], x: Number(await page.getAttribute('.score-cursor', 'x')) });

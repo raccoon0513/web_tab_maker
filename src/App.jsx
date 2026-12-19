@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } fr
 import {
   IconPlayFromStart, IconPlayMeasure, IconPlay, IconRecord, IconStop, IconMetronome,
   IconSetLength, IconExtend, IconOpen, IconSave, IconNew, IconSun, IconMoon, IconHelp, IconMidi,
+  IconChevronLeft, IconChevronRight,
 } from './components/Icons';
 import { parseMidi, summarizeTrack, countMeasures, pitchName } from './lib/midiImport';
 import { VIEW_STAFF, VIEW_BOTH, VIEW_TAB, DEFAULT_NOTATION, LINE_WIDTH, MIN_LINE_WIDTH, pitchLabel, timeToX, tieInfoOf } from './lib/notation';
@@ -42,7 +43,7 @@ import {
 import GuitarSwitchDialog from './components/GuitarSwitchDialog';
 import { PIANO_LOWEST, PIANO_HIGHEST } from './lib/tutorial';
 import {
-  chordsOf, chordName, chordAt, setChordAt, flattenChords, layoutChords, transposeChord, ROOT_CHOICES, NC,
+  chordsOf, chordName, chordAt, setChordAt, flattenChords, layoutChords, transposeChord, NC,
   CHORD_QUANTIZE, DEFAULT_CHORD_QUANTIZE, chordUnitTicks, effectiveQuantize, halfMeasureAllowed,
   followDelete, followDuplicate, copyChords, pasteChords, placedChordPitches, withBassPc,
   recognizeChord, defaultNoteName,
@@ -117,15 +118,25 @@ const MODES = [
   { id: 'INPUT', label: '입력', key: '`' },
   { id: 'SELECT', label: '선택', key: '`' },
   { id: 'TAB', label: 'TAB 입력', key: ']' },
-  { id: 'CHORD', label: '코드', key: 'A, 컴퓨터 건반이 꺼져 있을 때' },
 ];
 const MODE_HINTS = {
   INPUT: '건반으로 음 입력, Ctrl+←→ 옥타브',
   SELECT: '↑↓ 음정, Ctrl+↑↓ 줄 이동, -/= 길이',
   TAB: '숫자 = 프렛, ↑↓ 줄, X 뮤트',
-  CHORD: '근음 Z~/ Q~P, 넣기 Enter·끌어다 놓기, 열 클릭 = 그 열의 코드, 기호 클릭 → Delete·↑↓',
 };
-// 코드 모드: 넣는 자리 단위(코드 퀀타이즈), "코드 표기만" 토글. 브라우저에 기억
+// 코드 구역(악보 위 띠)을 마지막으로 클릭했을 때의 안내 (모드 안내 자리에)
+const CHORD_ZONE_HINT = '←→ 칸, ↑↓ 반음, Enter 넣기, Esc 음으로';
+// 코드 창: 펴고 접은 상태. 브라우저에 기억하고, 고른 적이 없으면 화면이 좁을 때만 접어 둠 (휴대폰에서 악보를 다 가리지 않게)
+const CHORD_PANEL_STORAGE_KEY = 'tabEditorChordPanel';
+const CHORD_PANEL_MIN_WINDOW = 900;
+const loadChordPanelOpen = () => {
+  try {
+    const saved = localStorage.getItem(CHORD_PANEL_STORAGE_KEY);
+    if (saved === '1' || saved === '0') return saved === '1';
+  } catch { /* 저장된 값 없음 */ }
+  return window.innerWidth >= CHORD_PANEL_MIN_WINDOW;
+};
+// 코드 창: 넣는 자리 단위(코드 퀀타이즈), "코드 표기만" 토글. 브라우저에 기억
 const CHORD_QUANTIZE_STORAGE_KEY = 'tabEditorChordQuantize';
 const CHORD_SYMBOL_ONLY_STORAGE_KEY = 'tabEditorChordSymbolOnly';
 // "코드 같이": 음을 당기거나 밀고 복사·붙여넣을 때, 박자를 바꿀 때 코드 기호도 음과 같이 (CHORD_MODE_PLAN.md 10장)
@@ -475,18 +486,31 @@ export default function TabEditor() {
   const [tabAdvance, setTabAdvance] = useState(() => { try { return localStorage.getItem(TAB_ADVANCE_STORAGE_KEY) === '1'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem(TAB_ADVANCE_STORAGE_KEY, tabAdvance ? '1' : '0'); } catch { /* 저장 불가 환경 */ } }, [tabAdvance]);
   const pendingFretRef = useRef(null); // 두 자리 프렛을 기다리는 첫 숫자 { digit, at, pos, string, nextPos, timer }
-  // 입력 모드의 구간 선택: 시작한 열(rangeAnchor)부터 커서가 있는 열까지. null이면 선택 없음
+  // 키를 받는 구역 (2026-12-19 사용자 결정): 마지막으로 클릭한 쪽. 거짓 = 음(오선보·TAB), 참 = 코드 구역(악보 위 코드 기호 줄).
+  //   커서와 구간(아래)은 하나를 같이 쓰고, 구역이 바뀌면 구간은 풀림. 그래서 코드 구간에 음이 지워지거나 그 반대가 되지 않음
+  const [isChordZone, setIsChordZone] = useState(false);
+  // 구간 선택: 시작한 열(rangeAnchor)부터 커서가 있는 열까지. null이면 선택 없음
   //   시작 열은 고른 순간의 입력 길이로 고정(rangeAnchor.len), 반대쪽은 움직이는 경계선(rangeEdge, 절대 tick).
   //   구간 = [min(시작 열 앞, 경계선), max(시작 열 뒤, 경계선)). 선택한 뒤 입력 길이를 바꿔도 구간은 그대로이고,
   //   Shift+←→는 경계선을 지금 입력 길이만큼 옮김
   const [rangeAnchor, setRangeAnchor] = useState(null); // { mIndex, time, len }
-  // 코드 모드: 창에서 고른 코드(N.C.여도 root를 들고 있음), 악보에서 고른 기호 { mIndex, time }
+  // 코드 창(모든 모드에서 보임, 접을 수 있음)에서 고른 코드(N.C.여도 root를 들고 있음), 악보에서 고른 기호 { mIndex, time }
+  const [chordPanelOpen, setChordPanelOpen] = useState(loadChordPanelOpen);
+  const toggleChordPanel = () => {
+    const next = !chordPanelOpen;
+    setChordPanelOpen(next);
+    try { localStorage.setItem(CHORD_PANEL_STORAGE_KEY, next ? '1' : '0'); } catch { /* 저장 불가 환경 */ }
+  };
   const [chordSel, setChordSel] = useState({ root: 'C', quality: 'maj' });
   // 기타 모양 (CHORD_MODE_PLAN.md 5장): 창에서 고른 모양 { name: 코드 이름, key, shape? }. 다른 코드면 그 코드의 첫 모양.
   //   shape는 모양 열에 없는 운지(악보 한 열을 클릭해 알아본 것, chordShapes.js shapeFromNotes)일 때만
   const [shapePick, setShapePick] = useState(null);
   const panelShapes = useMemo(() => (isPiano ? null : guitarShapes(chordSel)), [isPiano, chordSel]);
-  const [selectedChord, setSelectedChord] = useState(null);
+  //   되돌리기·새 악보로 그 자리의 기호가 없어졌으면 고르지 않은 것으로 봄
+  const [pickedChordPos, setSelectedChord] = useState(null);
+  const selectedChord = pickedChordPos && pickedChordPos.mIndex < score.length && chordAt(score, pickedChordPos.mIndex, pickedChordPos.time)
+    ? pickedChordPos : null;
+  const mousePressedButtonRef = useRef(null); // 방금 마우스로 눌러 포커스가 아직 안 빠진 목록 버튼 (keepFocusOff)
   const [chordQuantize, setChordQuantize] = useState(loadChordQuantize);
   useEffect(() => { try { localStorage.setItem(CHORD_QUANTIZE_STORAGE_KEY, chordQuantize); } catch { /* 저장 불가 환경 */ } }, [chordQuantize]);
   const [chordSymbolOnly, setChordSymbolOnly] = useState(() => { try { return localStorage.getItem(CHORD_SYMBOL_ONLY_STORAGE_KEY) !== '0'; } catch { return true; } });
@@ -513,6 +537,8 @@ export default function TabEditor() {
   const hasPitchedNotes = useMemo(() => score.some(m => m.beats.some(b => b.notes.some(n => !n.mute))), [score]);
   // 튜토를 골라 뒀어도 악보에 음이 없으면 악보 화면을 보여줌 (고른 값은 그대로 저장)
   const isTutorialView = view === VIEW_TUTORIAL && hasPitchedNotes;
+  // 코드 창은 튜토에서만 숨김
+  const isChordPanelOpen = chordPanelOpen && !isTutorialView;
   // 실제로 그릴 악보 보기: 튜토를 골랐으면 둘 다, 피아노는 TAB이 없으므로 오선보만
   const scoreView = isPiano ? VIEW_STAFF : (view === VIEW_TUTORIAL ? VIEW_BOTH : view);
   // 실제로 그릴 오선보 종류: 피아노는 큰보표 고정, 기타는 칠 수 없는 음을 빨간색으로
@@ -646,12 +672,29 @@ export default function TabEditor() {
   // 커서가 있는 마디의 박자표 (툴바 표시용)
   const cursorTimeSig = timeSigAt(score, cursor.mIndex);
 
-  // 입력 모드 구간 선택 [start, end) 절대 tick: 시작한 열과 커서가 있는 열을 모두 포함
-  const inputRange = useMemo(() => {
-    if (!rangeAnchor || (editorMode !== 'INPUT' && editorMode !== 'TAB' && editorMode !== 'CHORD')) return null;
+  // 구간 선택 [start, end) 절대 tick: 시작한 열과 커서가 있는 열을 모두 포함
+  //   inputRange = 음 구간 (입력·TAB 입력 모드: 복사·지우기), chordRange = 코드 구역에서 고른 구간 (기호만), 둘 중 하나만 있음
+  const selectedRange = useMemo(() => {
+    if (!rangeAnchor || (editorMode === 'SELECT' && !isChordZone)) return null;
     const a = toAbs(score, rangeAnchor.mIndex, rangeAnchor.time);
     return { start: Math.min(a, rangeEdge), end: Math.max(a + rangeAnchor.len, rangeEdge) };
-  }, [rangeAnchor, rangeEdge, editorMode, score]);
+  }, [rangeAnchor, rangeEdge, editorMode, isChordZone, score]);
+  const inputRange = isChordZone ? null : selectedRange;
+  const chordRange = isChordZone ? selectedRange : null;
+
+  // 코드 구역으로: 이제 키가 코드에 듦. 골라 둔 음은 풂
+  const enterChordZone = () => {
+    cancelPendingFret();
+    setIsChordZone(true);
+    setSelectedNotes([]);
+  };
+  // 음 쪽으로 (오선보·TAB·건반·지판 클릭, Esc, 모드 바꾸기, 녹음 시작)
+  const leaveChordZone = () => {
+    if (!isChordZone) return;
+    setIsChordZone(false);
+    setSelectedChord(null);
+    setRangeAnchor(null);
+  };
 
   // 구간 시작: pos 열(len 길이)에서 시작하고, 경계선은 그 열의 뒤
   const startRangeAt = (pos, len = currentStep) => {
@@ -666,35 +709,22 @@ export default function TabEditor() {
     setCursor(head);
   };
 
-  // 악보 클릭: 커서 옮기기. Shift+클릭은 커서(또는 선택 시작 열)에서 그 자리까지 구간 선택
+  // 오선보·TAB 클릭(입력·TAB 입력 모드): 커서 옮기기. Shift+클릭은 커서(또는 선택 시작 열)에서 그 자리까지 구간 선택.
+  //   코드 창이 펴져 있으면 그 열의 음이 무슨 코드인지도 창에 보여 줌
   const handlePickPosition = (pos, { shift } = {}) => {
     cancelPendingFret();
-    if (editorMode === 'CHORD') {
-      // 코드 모드: 클릭 = 커서를 그 칸으로 + 그 열의 음이 무슨 코드인지 창에 보여 줌 (넣기는 Enter·끌어다 놓기로만),
-      // Shift+클릭 = 구간 선택 (단위 = 코드 퀀타이즈)
-      const p = snapChordPos(pos);
-      setSelectedChord(null);
-      setSelectedNotes([]);
-      if (shift) {
-        const anchor = rangeAnchor || snapChordPos(cursor);
-        if (!rangeAnchor) setRangeAnchor({ ...anchor, len: chordUnitAt(anchor.mIndex) });
-        extendRangeTo(anchor, p, chordUnitAt(p.mIndex));
-        return;
-      }
-      setRangeAnchor(null);
-      setCursor(p);
-      recognizeColumn(pos);
-      return;
-    }
+    leaveChordZone();
+    setSelectedNotes([]);
     if (editorMode === 'TAB' && pos.string) setTabString(pos.string);
-    if (shift && (editorMode === 'INPUT' || editorMode === 'TAB')) {
-      const anchor = rangeAnchor || cursor;
-      if (!rangeAnchor) setRangeAnchor({ mIndex: cursor.mIndex, time: cursor.time, len: currentStep });
+    if (shift) {
+      const anchor = inputRange ? rangeAnchor : cursor;
+      if (!inputRange) setRangeAnchor({ mIndex: cursor.mIndex, time: cursor.time, len: currentStep });
       extendRangeTo(anchor, pos);
       return;
     }
     setRangeAnchor(null);
     setCursor(pos);
+    if (isChordPanelOpen) recognizeColumn(pos);
   };
   // 선택 모드 마우스: hits = [{ mIndex, time, id }]. additive(Ctrl)면 지금 선택에 더하고, toggle(클릭)이면 이미 있던 음은 뺌
   const handleSelectNotes = (hits, { additive = false, toggle = false } = {}) => {
@@ -702,7 +732,13 @@ export default function TabEditor() {
     const keyOf = (n) => `${n.mIndex}|${n.time}|${n.id}`;
     const order = new Map(all.map((n, i) => [keyOf(n), i]));
     const found = hits.map(h => all[order.get(keyOf(h))]).filter(Boolean);
-    if (!additive) { setSelectedNotes(found); return; }
+    leaveChordZone();
+    if (!additive) {
+      setSelectedNotes(found);
+      // 음 하나를 클릭: 그 열의 코드를 창에 (입력 모드의 악보 클릭과 같음)
+      if (toggle && found.length && isChordPanelOpen) recognizeColumn(found[0]);
+      return;
+    }
     setSelectedNotes(prev => {
       const map = new Map(prev.map(n => [keyOf(n), n]));
       found.forEach(n => { if (toggle && map.has(keyOf(n))) map.delete(keyOf(n)); else map.set(keyOf(n), n); });
@@ -710,22 +746,40 @@ export default function TabEditor() {
     });
   };
 
-  // 악보 끌기: 누른 열부터 끈 열까지 구간 선택
+  // 오선보·TAB 끌기(입력·TAB 입력 모드): 누른 열부터 끈 열까지 음 구간 선택
   const handleDragRange = (anchor, head) => {
-    if (editorMode === 'CHORD') {
-      const a = snapChordPos(anchor);
-      const h = snapChordPos(head);
-      setSelectedChord(null);
-      setSelectedNotes([]);
-      setRangeAnchor({ ...a, len: chordUnitAt(a.mIndex) });
-      extendRangeTo(a, h, chordUnitAt(h.mIndex));
-      return;
-    }
+    leaveChordZone();
+    setSelectedNotes([]);
     setRangeAnchor({ mIndex: anchor.mIndex, time: anchor.time, len: currentStep });
     extendRangeTo(anchor, head);
   };
 
-  // --- 코드 모드 (CHORD_MODE_PLAN.md) ---
+  // 코드 구역 클릭 (모든 모드): 커서를 그 칸으로 (단위 = 코드 퀀타이즈), 그 칸 첫머리에 기호가 있으면 고름. Shift+클릭 = 코드 구간
+  const handlePickLane = (pos, { shift } = {}) => {
+    const p = snapChordPos(pos);
+    enterChordZone();
+    if (shift) {
+      const anchor = chordRange ? rangeAnchor : snapChordPos(cursor);
+      if (!chordRange) setRangeAnchor({ ...anchor, len: chordUnitAt(anchor.mIndex) });
+      setSelectedChord(null);
+      extendRangeTo(anchor, p, chordUnitAt(p.mIndex));
+      return;
+    }
+    setRangeAnchor(null);
+    setCursor(p);
+    selectChordAt(p);
+  };
+  // 코드 구역 끌기: 코드 구간 (기호만 고름)
+  const handleDragLane = (anchor, head) => {
+    const a = snapChordPos(anchor);
+    const h = snapChordPos(head);
+    enterChordZone();
+    setSelectedChord(null);
+    setRangeAnchor({ ...a, len: chordUnitAt(a.mIndex) });
+    extendRangeTo(a, h, chordUnitAt(h.mIndex));
+  };
+
+  // --- 코드 창과 코드 구역 (CHORD_MODE_PLAN.md, 13장에서 모드를 없앰) ---
   // 코드 퀀타이즈 한 칸 (그 마디 박자 기준)
   const chordUnitAt = (mIndex) => chordUnitTicks(timeSigAt(score, mIndex), chordQuantize);
   const snapChordPos = (pos) => {
@@ -745,8 +799,9 @@ export default function TabEditor() {
   //   같은 순간의 음과는 붙여넣기처럼 합침(피아노는 같은 높이 하나, 기타는 빈 줄 중 가장 낮은 프렛).
   //   넣은 음은 선택해 둠 (↑↓ 반음, Shift+↑↓ 옥타브, Ctrl+↑↓ 줄, -/= 길이, Delete, Alt+↑↓ 전위)
   //   넣은 음에는 구성음 표시 ct (REHARM_PLAN.md 14장: 손대지 않았으면 리하모니를 따라 바뀜)
-  //   base = 넣을 악보(마디를 붙인 뒤 넣을 때), shape = 쓸 기타 모양(끌어 온 운지. 없으면 창에서 고른 모양)
-  const placeChordAt = (pos, chord = chordSel, { advance = false, base = score, shape = null } = {}) => {
+  //   base = 넣을 악보(마디를 붙인 뒤 넣을 때), shape = 쓸 기타 모양(끌어 온 운지. 없으면 창에서 고른 모양),
+  //   keepNotes = 기호만 넣을 때 골라 둔 음을 그대로 둠 (선택 모드)
+  const placeChordAt = (pos, chord = chordSel, { advance = false, base = score, shape = null, keepNotes = false } = {}) => {
     const p = snapChordPos(pos);
     let next = setChordAt(base, p.mIndex, p.time, chordToPlace(chord));
     let entered = null;
@@ -778,9 +833,18 @@ export default function TabEditor() {
         && entered.some(x => x.pitch === n.pitch && (x.string == null || x.string === n.string))));
       const now = getAudioCtx().currentTime;
       entered.forEach(x => playTone(x.pitch, now, 0.6));
-    } else {
+    } else if (!keepNotes) {
       setSelectedNotes([]);
     }
+  };
+  // Enter(악보, 검색칸)로 넣기: 커서 칸에 넣고 한 칸 전진. 선택 모드에서 음을 골라 뒀으면 그 음(가장 앞)의 칸에 넣고 그대로 있음
+  const placePanelChord = (chord = chordSel) => {
+    if (editorMode === 'SELECT' && !isChordZone && selectedNotes.length > 0) {
+      const first = selectedNotes.reduce((a, b) => (b.mIndex < a.mIndex || (b.mIndex === a.mIndex && b.time < a.time) ? b : a));
+      placeChordAt({ mIndex: first.mIndex, time: first.time }, chord, { keepNotes: true });
+      return;
+    }
+    placeChordAt(cursor, chord, { advance: true });
   };
   // 코드의 기타 모양 중 지금 고른 것: 창에서 고른 것(악보 운지 포함)이 그 코드의 것이면 그것, 아니면 첫 모양(개방 코드가 있으면 그것)
   const pickedShape = (chord, shapes) => {
@@ -930,30 +994,34 @@ export default function TabEditor() {
     const panel = chordToPanel(chord);
     setChordSel(panel);
     if (selectedChord) replaceSelectedChord(panel);
-    else placeChordAt(cursor, panel, { advance: true });
+    else placePanelChord(panel);
   };
-  // 악보의 기호 클릭 (코드 모드): 그 기호를 고름
+  // 그 자리에 기호가 있으면 고르고 창에 보여 줌, 없으면 고른 기호를 풂
+  const selectChordAt = ({ mIndex, time }) => {
+    const c = mIndex < score.length ? chordAt(score, mIndex, time) : null;
+    setSelectedChord(c ? { mIndex, time } : null);
+    if (c) setChordSel(chordToPanel(c));
+  };
+  // 악보의 기호 클릭 (모든 모드): 그 기호를 고름
   const handlePickChord = (hit) => {
-    const c = chordAt(score, hit.mIndex, hit.time);
-    if (!c) return;
-    setSelectedChord({ mIndex: hit.mIndex, time: hit.time });
-    setSelectedNotes([]);
-    setChordSel(chordToPanel(c));
-    setCursor({ mIndex: hit.mIndex, time: hit.time });
+    enterChordZone();
     setRangeAnchor(null);
+    setCursor({ mIndex: hit.mIndex, time: hit.time });
+    selectChordAt(hit);
   };
-  // 악보 한 열 클릭(코드 모드): 그 자리에서 울리는 비트(가장 늦게 시작한 것)의 음으로 코드를 알아봐 창에 보여 줌.
-  //   기타는 그 열의 줄·프렛을 그림으로 (끌어서 넣으면 그 운지 그대로). 음이 없는 열은 커서만 옮김
+  // 악보 한 열 클릭: 그 자리에서 울리는 비트(가장 늦게 시작한 것)의 음으로 코드를 알아봐 창에 보여 줌.
+  //   기타는 그 열의 줄·프렛을 그림으로 (끌어서 넣으면 그 운지 그대로). 음이 하나뿐이거나 두 음으로 못 알아보는 열은 알림 없이 커서만 옮김
   const recognizeColumn = (pos) => {
     const m = score[pos.mIndex];
     if (!m) return;
     const beat = m.beats.filter(b => b.time <= pos.time && pos.time < b.time + b.duration).sort((a, b) => b.time - a.time)[0];
     const pitched = beat ? beat.notes.filter(n => !n.mute && n.pitch != null) : [];
-    if (pitched.length === 0) return;
+    if (pitched.length < 2) return;
     const chord = recognizeChord(pitched.map(n => n.pitch));
     if (!chord) {
+      if (pitched.length < 3) return;
       const names = [...new Set(pitched.map(n => defaultNoteName(n.pitch)))].join(', ');
-      showStatus(`이 열의 음(${names})으로는 코드를 알아볼 수 없습니다.`, true);
+      showStatus(`이 열의 음(${names})으로는 코드를 알아볼 수 없습니다.`);
       return;
     }
     setChordSel(chord);
@@ -967,6 +1035,7 @@ export default function TabEditor() {
   //   data.frets(기타 운지)가 있으면 그 운지로
   const handleDropChord = (pos, data) => {
     const panel = chordToPanel(data);
+    enterChordZone(); // 놓은 칸이 코드 구역에 표시되고, 이어서 누르는 키(Delete 등)는 코드에 듦
     const shape = !isPiano && data.frets && panel.quality !== NC ? listedShape(panel, shapeFromFrets(data.frets)) : null;
     setChordSel(panel);
     if (shape) setShapePick(shapePickOf(panel, shape));
@@ -983,12 +1052,11 @@ export default function TabEditor() {
     return !!last && e.clientY >= last.getBoundingClientRect().top;
   };
   const handleWorkspaceDragOver = (e) => {
-    if (editorMode !== 'CHORD' || !e.dataTransfer.types.includes(CHORD_DRAG_TYPE) || !isAfterLastLine(e)) return;
+    if (!e.dataTransfer.types.includes(CHORD_DRAG_TYPE) || !isAfterLastLine(e)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   };
   const handleWorkspaceDrop = (e) => {
-    if (editorMode !== 'CHORD') return;
     const raw = e.dataTransfer.getData(CHORD_DRAG_TYPE);
     if (!raw) return;
     e.preventDefault();
@@ -1002,41 +1070,59 @@ export default function TabEditor() {
     return items.length - kept.length;
   };
 
-  // 코드 모드 키
-  //   Z~/ Q~P 근음 고르기, Enter 커서 칸에 넣고 전진, ←→ 한 칸, Shift+←→ 구간,
-  //   고른 기호: Delete/Backspace 지우기, ↑↓ 반음. 고른 기호가 없으면 Delete/Backspace = 구간(없으면 커서 칸)의 기호 지우기
-  //   넣은 구성음이 골라져 있으면 선택 모드와 같은 키(↑↓, Shift+↑↓, Ctrl+↑↓, -/=, Delete·Backspace)와 Alt+↑↓ 전위
-  const handleChordModeInput = (e) => {
-    const key = e.key.toLowerCase();
+  // 코드 창 키 (어느 모드·구역에서나). 처리했으면 true
+  //   Enter = 창의 코드 넣기, Alt+↑↓ = 피아노 전위 / 기타 모양 바꾸기 (창이 펴져 있거나 고른 음이 있을 때)
+  //   코드를 넣어서 구성음이 골라져 있으면 선택 모드와 같은 키(↑↓, Shift+↑↓, Ctrl+↑↓, -/=, Delete·Backspace)가 그 음에 듦.
+  //   그 밖의 키를 누르면 넣은 음을 풀고 원래 하던 일(음 입력, 커서 이동)을 함
+  const handleChordPanelKey = (e) => {
     const upDown = e.key === 'ArrowUp' || e.key === 'ArrowDown';
-    if (e.altKey && !e.ctrlKey && !e.metaKey && upDown) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.altKey && !mod && upDown && (isChordPanelOpen || selectedNotes.length > 0)) {
       e.preventDefault();
       if (!isPiano) cycleGuitarShape(e.key === 'ArrowUp' ? 1 : -1, e.shiftKey);
       else if (!e.shiftKey) invertSelectedChord(e.key === 'ArrowUp');
-      return;
+      return true;
     }
-    if (selectedNotes.length > 0 && !selectedChord && !e.altKey && !e.metaKey
+    // Tab으로 버튼에 포커스가 가 있으면 Enter는 그 버튼을 누르는 것.
+    //   마우스로 누른 목록 버튼은 포커스가 빠지기 직전일 수 있어(바로 Enter를 친 경우) 넣기로 봄
+    const onTabbedButton = e.target.tagName === 'BUTTON' && e.target !== mousePressedButtonRef.current;
+    if (e.key === 'Enter' && !mod && !e.altKey && isChordPanelOpen && !onTabbedButton) {
+      e.preventDefault();
+      placePanelChord();
+      return true;
+    }
+    const entered = selectedNotes.length > 0 && !selectedChord && (isChordZone || editorMode !== 'SELECT');
+    if (!entered || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return false;
+    if (!e.altKey && !e.metaKey
       && (upDown || e.key === 'Delete' || e.key === 'Backspace' || (!e.ctrlKey && (e.key === '-' || e.key === '=')))) {
       e.preventDefault();
       handleSelectModeInput(e);
+      return true;
+    }
+    setSelectedNotes([]);
+    return false;
+  };
+
+  // 코드 구역 키 (악보 위 띠를 마지막으로 클릭했을 때, 모든 모드)
+  //   ←→ 한 칸(그 칸의 기호를 고름), Shift+←→ 구간, ↑↓ 고른 기호 반음, Delete·Backspace = 고른 기호, 없으면 구간(없으면 커서 칸)의 기호 지우기,
+  //   Esc = 음 쪽으로. 음을 넣는 키는 막고 알림
+  const handleChordZoneKey = (e) => {
+    const key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && ['c', 'x', 'v', 'd'].includes(key)) {
+      e.preventDefault();
+      showStatus("복사·붙여넣기는 음에만 됩니다. 오선보를 클릭하거나 Esc를 누르고 하세요.", true);
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (PIANO_MAP[key] !== undefined) {
-      if (!e.repeat) pickChordRoot(ROOT_CHOICES[PIANO_MAP[key] % 12]);
-      return;
-    }
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      placeChordAt(cursor, chordSel, { advance: true });
-      return;
-    }
-    if (e.key === 'Escape') { setSelectedChord(null); setSelectedNotes([]); setRangeAnchor(null); return; }
-    if (selectedChord && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-      const c = chordAt(score, selectedChord.mIndex, selectedChord.time);
+    if (e.key === 'Escape') { leaveChordZone(); return; }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (chordRange) return;
+      const at = selectedChord || snapChordPos(cursor);
+      const c = at.mIndex < score.length ? chordAt(score, at.mIndex, at.time) : null;
       if (!c || c.quality === NC) return;
       const moved = transposeChord(c, e.key === 'ArrowUp' ? 1 : -1);
-      setScore(setChordAt(score, selectedChord.mIndex, selectedChord.time, moved));
+      setScore(setChordAt(score, at.mIndex, at.time, moved));
+      setSelectedChord({ mIndex: at.mIndex, time: at.time });
       setChordSel(chordToPanel(moved));
       return;
     }
@@ -1048,18 +1134,16 @@ export default function TabEditor() {
         return;
       }
       const p = snapChordPos(cursor);
-      const start = inputRange ? inputRange.start : toAbs(score, p.mIndex, p.time);
-      const end = inputRange ? inputRange.end : start + chordUnitAt(p.mIndex);
+      const start = chordRange ? chordRange.start : toAbs(score, p.mIndex, p.time);
+      const end = chordRange ? chordRange.end : start + chordUnitAt(p.mIndex);
       const n = removeChordsIn(start, end);
       setRangeAnchor(null);
-      if (inputRange) showStatus(n > 0 ? `코드 기호 ${n}개를 지웠습니다 (음은 그대로).` : '선택한 구간에 코드 기호가 없습니다.');
+      if (chordRange) showStatus(n > 0 ? `코드 기호 ${n}개를 지웠습니다 (음은 그대로).` : '선택한 구간에 코드 기호가 없습니다.');
       return;
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const right = e.key === 'ArrowRight';
       const p = snapChordPos(cursor);
-      setSelectedChord(null);
-      setSelectedNotes([]);
       if (e.shiftKey) {
         // 구간: 시작 칸은 고정, 경계선을 한 칸씩 (입력 모드와 같은 규칙, 한 칸 = 그 자리 마디의 코드 퀀타이즈)
         const unitAtAbs = (abs) => chordUnitAt(fromAbs(score, Math.max(0, abs)).mIndex);
@@ -1068,6 +1152,7 @@ export default function TabEditor() {
         const anchorLen = rangeAnchor ? rangeAnchor.len : chordUnitAt(p.mIndex);
         const from = rangeAnchor ? rangeEdge : (right ? anchorAbs + anchorLen : anchorAbs);
         const edge = Math.max(0, right ? from + unitAtAbs(from) : from - unitAtAbs(from - 1));
+        setSelectedChord(null);
         if (!rangeAnchor) setRangeAnchor({ ...p, len: anchorLen });
         setRangeEdge(edge);
         const head = edge > anchorAbs ? snapChordPos(fromAbs(score, Math.max(anchorAbs, edge - 1))) : fromAbs(score, edge);
@@ -1077,10 +1162,15 @@ export default function TabEditor() {
       }
       setRangeAnchor(null);
       const pAbs = toAbs(score, p.mIndex, p.time);
-      const target = right ? pAbs + chordUnitAt(p.mIndex) : Math.max(0, pAbs - 1);
-      const next = right ? fromAbs(score, target) : snapChordPos(fromAbs(score, target));
+      const next = right ? fromAbs(score, pAbs + chordUnitAt(p.mIndex)) : (pAbs === 0 ? p : snapChordPos(fromAbs(score, pAbs - 1)));
       setScore(prev => growScore(prev, next.mIndex));
-      setCursor(right ? next : (pAbs === 0 ? p : next));
+      setCursor(next);
+      selectChordAt(next);
+      return;
+    }
+    // 음을 넣는 키: 조용히 안 먹으면 고장처럼 보여서 알려 줌
+    if (!e.repeat && ((editorMode === 'INPUT' && pianoKeysOn && PIANO_MAP[key] !== undefined) || (editorMode === 'TAB' && /^[0-9x]$/.test(key)))) {
+      showStatus("지금은 코드 구역입니다. 음을 넣으려면 오선보를 클릭하거나 Esc를 누르세요.", true);
     }
   };
 
@@ -1378,7 +1468,8 @@ export default function TabEditor() {
 
   // 모드 전환 (단축키와 도구 줄 버튼이 같이 씀). 선택 모드로 들어가면 커서에서 가장 가까운 노트를 선택
   const changeMode = (next) => {
-    if (next === editorMode) return;
+    if (next === editorMode) { leaveChordZone(); return; } // 지금 모드의 버튼 = 코드 구역에서 음으로 돌아오기
+    setIsChordZone(false);
     setRangeAnchor(null);
     setSelectedChord(null);
     cancelPendingFret();
@@ -1911,6 +2002,8 @@ export default function TabEditor() {
   const [mousePitch, setMousePitch] = useState(null); // 마우스로 누르고 있는 건반
   const handleScreenKeyPress = (pitch, keepCursor) => {
     if (playbackState === 'RECORDING') return;
+    leaveChordZone();
+    setSelectedNotes([]);
     setMousePitch(pitch);
     previewPitch(pitch);
     insertChord([pitch], null, keepCursor);
@@ -2427,6 +2520,8 @@ export default function TabEditor() {
   // 지판 클릭: 그 줄이 현재 줄이 되고 그 프렛을 입력. Ctrl+클릭은 자동 전진하지 않음
   const handleFretPick = (string, fret, keepCursor) => {
     cancelPendingFret();
+    leaveChordZone();
+    setSelectedNotes([]);
     setTabString(string);
     placeOnString(string, { fret }, { advance: tabAdvance && !keepCursor });
   };
@@ -2552,35 +2647,35 @@ export default function TabEditor() {
   };
 
   // --- 반주 만들기 (ACCOMP_PLAN.md 5장, 기타는 12장): 코드 창 반주 줄. 패턴 목록은 악기마다 ---
-  // 범위는 선택 구간이 있으면 그 구간, 없으면 곡 전체. 만들기·지우기 한 번이 되돌리기 한 번 (악보를 한 번에 바꿈)
+  // 범위는 선택 구간(음 구간이든 코드 구간이든)이 있으면 그 구간, 없으면 곡 전체. 만들기·지우기 한 번이 되돌리기 한 번 (악보를 한 번에 바꿈)
   const accompInstrument = isPiano ? 'piano' : 'guitar';
   const accompPattern = accompPatterns[accompInstrument];
   const setAccompPattern = (id) => setAccompPatterns(prev => ({ ...prev, [accompInstrument]: id }));
   const accompScope = useMemo(
-    () => (editorMode === 'CHORD' && !isTutorialView ? accompanyScope(score, inputRange || {}) : null),
-    [editorMode, isTutorialView, score, inputRange],
+    () => (isChordPanelOpen ? accompanyScope(score, selectedRange || {}) : null),
+    [isChordPanelOpen, score, selectedRange],
   );
   const makeAccompaniment = () => {
     if (playbackState !== 'STOPPED') handleStop();
-    const result = accompany(score, { bpm: bpm > 0 ? bpm : DEFAULT_BPM, pattern: accompPattern, instrument: accompInstrument, ...(inputRange || {}) });
+    const result = accompany(score, { bpm: bpm > 0 ? bpm : DEFAULT_BPM, pattern: accompPattern, instrument: accompInstrument, ...(selectedRange || {}) });
     if (result.added === 0) { showStatus('넣을 반주 음이 없습니다.', true); return; }
     setScore(result.score);
     showStatus(accompanySummary({ ...result, pattern: accompPattern }));
   };
   const removeAccompaniment = () => {
     if (playbackState !== 'STOPPED') handleStop();
-    const result = clearAccompaniment(score, inputRange || {});
+    const result = clearAccompaniment(score, selectedRange || {});
     if (result.removed === 0) { showStatus('지울 반주 음이 없습니다.', true); return; }
     setScore(result.score);
     showStatus(`반주 ${result.removed}음을 지웠습니다.`);
   };
 
-  // --- 리하모니 (REHARM_PLAN.md 7장): 코드 모드에서 기호를 고르면 코드 창에 "바꿔 볼 코드" 목록 ---
+  // --- 리하모니 (REHARM_PLAN.md 7장): 악보의 기호를 고르면 코드 창에 "바꿔 볼 코드" 목록 ---
   // 칸 = 코드 퀀타이즈. 조는 그 기호가 있는 마디의 조
   const reharmList = useMemo(() => {
-    if (editorMode !== 'CHORD' || isTutorialView || !selectedChord) return null;
+    if (!isChordPanelOpen || !selectedChord) return null;
     return reharmCandidates(score, { mIndex: selectedChord.mIndex, time: selectedChord.time, unit: chordQuantize });
-  }, [editorMode, isTutorialView, selectedChord, score, chordQuantize]);
+  }, [isChordPanelOpen, selectedChord, score, chordQuantize]);
   // 후보 적용: 코드를 바꾸거나 끼워 넣고(되돌리기 한 번), 바뀐 진행을 짧게 들려줌. 고른 기호는 그 자리(새 코드) 그대로
   const applyReharmAt = (i) => {
     const c = reharmList && reharmList[i];
@@ -2596,11 +2691,12 @@ export default function TabEditor() {
     c.seq.forEach((st, k) => chordNotePitches(st.chord).forEach(pitch => playTone(pitch, now + k * REHARM_PREVIEW_SEC, REHARM_PREVIEW_SEC + 0.1)));
     showStatus(`코드를 바꿨습니다: ${c.text} (${c.methodName}).${reharmFollowSummary(follow)}`);
   };
-  // 구간 리하모니 (REHARM_PLAN.md 12장): 기호를 고르지 않고 구간을 골랐으면 방법마다 한 줄 (구간의 코드마다 그 방법을 차례로)
+  // 구간 리하모니 (REHARM_PLAN.md 12장): 코드 구역에서 구간을 골랐으면 방법마다 한 줄 (구간의 코드마다 그 방법을 차례로)
+  //   음 구간에는 나오지 않음 (음을 복사하려고 고를 때마다 창이 바뀌지 않게)
   const reharmRangeList = useMemo(() => {
-    if (editorMode !== 'CHORD' || isTutorialView || selectedChord || !inputRange || inputRange.end <= inputRange.start) return null;
-    return rangeReharmOptions(score, { start: inputRange.start, end: inputRange.end, unit: chordQuantize });
-  }, [editorMode, isTutorialView, selectedChord, inputRange, score, chordQuantize]);
+    if (!isChordPanelOpen || selectedChord || !chordRange || chordRange.end <= chordRange.start) return null;
+    return rangeReharmOptions(score, { start: chordRange.start, end: chordRange.end, unit: chordQuantize });
+  }, [isChordPanelOpen, selectedChord, chordRange, score, chordQuantize]);
   // 적용: 되돌리기 한 번, 구간 선택은 그대로. 손대지 않은 구성음·반주는 새 코드를 따라감 (REHARM_PLAN.md 13·14장)
   const applyReharmRange = (i) => {
     const o = reharmRangeList && reharmRangeList[i];
@@ -2617,11 +2713,11 @@ export default function TabEditor() {
   // --- 조 (REHARM_PLAN.md 2장): 코드 창 맨 위 조 줄. 커서가 있는 마디부터 바뀜 (되돌리기 한 번) ---
   // value = 그 마디에서 조가 바뀌면 그 조, 아니면 'same'(앞과 같음 / 조 없음)
   const keyRow = useMemo(() => {
-    if (editorMode !== 'CHORD' || isTutorialView) return null;
+    if (!isChordPanelOpen) return null;
     const mi = cursor.mIndex;
     const own = keyChanges(score).find(k => k.mIndex === mi);
     return { value: own ? keyChoiceId(own.key) : 'same', prev: mi > 0 ? keyAt(score, mi - 1) : null, measure: mi + 1 };
-  }, [editorMode, isTutorialView, score, cursor.mIndex]);
+  }, [isChordPanelOpen, score, cursor.mIndex]);
   const changeKey = (id) => {
     const mi = cursor.mIndex;
     const next = setKeyAt(score, mi, id === 'same' ? null : parseKeyId(id));
@@ -2683,14 +2779,6 @@ export default function TabEditor() {
 
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
 
-    // A: 코드 모드 들어가기 (컴퓨터 건반 입력이 꺼져 있을 때만. 켜져 있으면 건반 옆 키라 잘못 누르기 쉬움).
-    //    코드 모드에서는 A가 근음 키가 아니므로 건반이 켜져 있어도 나옴 (툴바 버튼으로 들어온 경우)
-    if (e.key.toLowerCase() === 'a' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && (!pianoKeysOn || editorMode === 'CHORD')) {
-      e.preventDefault();
-      changeMode(editorMode === 'CHORD' ? 'INPUT' : 'CHORD');
-      return;
-    }
-    
     // 모드 전환
     if (e.key === '`') {
       e.preventDefault();
@@ -2704,13 +2792,16 @@ export default function TabEditor() {
       return;
     }
 
-    // 모드별 분기
-    if (editorMode === 'SELECT') {
-      handleSelectModeInput(e);
+    // 코드 창 키(Enter, Alt+↑↓, 넣은 음 고치기) → 코드 구역이면 코드 키 → 모드별 음 키
+    if (handleChordPanelKey(e)) return;
+    // (Ctrl+←→ 옥타브는 넣을 구성음의 높이도 정하므로 입력 모드면 코드 구역에서도 됨)
+    const isOctaveKey = editorMode === 'INPUT' && (e.ctrlKey || e.metaKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
+    if (isChordZone && !isOctaveKey) {
+      handleChordZoneKey(e);
       return;
     }
-    if (editorMode === 'CHORD') {
-      handleChordModeInput(e);
+    if (editorMode === 'SELECT') {
+      handleSelectModeInput(e);
       return;
     }
     // TAB 입력 모드 전용 키(숫자, ↑↓, X, 현재 줄 Backspace). 나머지(←→, 구간, 복사, Delete)는 입력 모드와 같이 아래에서
@@ -2845,7 +2936,7 @@ export default function TabEditor() {
       setRangeAnchor(null);
       setCursor(moveCursor(score, cursor, -currentStep));
     }
-  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isLatencyOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view, pianoKeysOn, chordSel, selectedChord, chordQuantize, chordSymbolOnly, chordFollow, shapePick]);
+  }, [score, cursor, durIdx, isDotted, currentStep, bpm, octave, editorMode, selectedNotes, playbackState, handlePlay, handleStop, isHelpOpen, isGuitarSwitchOpen, isLatencyOpen, isTutorialView, handlePlayTutorial, isPiano, rangeAnchor, rangeEdge, inputRange, tabString, tabAdvance, view, pianoKeysOn, chordSel, selectedChord, chordQuantize, chordSymbolOnly, chordFollow, shapePick, isChordZone, chordRange, isChordPanelOpen]);
 
   const handleKeyUp = useCallback((e) => {
     const key = e.key.toLowerCase();
@@ -2876,7 +2967,11 @@ export default function TabEditor() {
       const btn = e.target.closest && e.target.closest('button');
       if (!btn) return;
       if (btn.draggable) {
-        setTimeout(() => { if (document.activeElement === btn) btn.blur(); }, 0);
+        mousePressedButtonRef.current = btn;
+        setTimeout(() => {
+          if (document.activeElement === btn) btn.blur();
+          if (mousePressedButtonRef.current === btn) mousePressedButtonRef.current = null;
+        }, 0);
         return;
       }
       e.preventDefault();
@@ -2898,9 +2993,12 @@ export default function TabEditor() {
   const isSelectMode = editorMode === 'SELECT';
   const isRecording = playbackState === 'RECORDING';
   const cursorBeat = Math.round((cursor.time / beatUnitTicks(cursorTimeSig) + 1) * 100) / 100;
-  // 코드 창이 열려 있으면 악보 줄을 창 폭만큼 좁힘
-  const isChordPanelOpen = editorMode === 'CHORD' && !isTutorialView;
   // 악보 한 줄 폭: 잰 작업 영역 폭(재기 전에는 예전 기본 1200px)에서 코드 창 폭을 빼고, 너무 좁으면 최소 폭
+  // 코드 구역에서 파랗게 보일 자리: 구간, 없으면 커서 칸 (기호를 골랐으면 그 기호에 테두리)
+  const laneCellPos = snapChordPos(cursor);
+  const laneCellStart = toAbs(score, laneCellPos.mIndex, laneCellPos.time);
+  const chordLaneRange = !isChordZone || (selectedChord && !chordRange) ? null
+    : chordRange || { start: laneCellStart, end: laneCellStart + chordUnitAt(laneCellPos.mIndex) };
   const scoreLineWidth = Math.max(MIN_LINE_WIDTH, (scoreRoom ?? LINE_WIDTH) - (isChordPanelOpen ? CHORD_PANEL_WIDTH : 0));
 
   return (
@@ -2930,7 +3028,7 @@ export default function TabEditor() {
               <button className="tool-button" onClick={() => handlePlay('ALL')} title="처음부터 재생"><IconPlayFromStart /></button>
               <button className="tool-button" onClick={() => handlePlay('MEASURE')} title="커서가 있는 마디부터 재생 (Space)"><IconPlayMeasure /></button>
               <button className="tool-button" onClick={() => handlePlay('CURSOR')} title="커서 위치부터 재생"><IconPlay /></button>
-              <button className={`tool-button${isRecording ? ' is-recording' : ''}`} onClick={() => handlePlay('RECORD')}
+              <button className={`tool-button${isRecording ? ' is-recording' : ''}`} onClick={() => { leaveChordZone(); handlePlay('RECORD'); }}
                 title="커서가 있는 마디부터 실시간 녹음 (한 마디 카운트인)"><IconRecord /></button>
             </>
           )}
@@ -3109,7 +3207,7 @@ export default function TabEditor() {
         </div>
       </div>
 
-      {/* 작업 영역: 회색 바탕 위의 악보 종이 (코드 모드면 오른쪽에 코드 창) */}
+      {/* 작업 영역: 회색 바탕 위의 악보 종이 + 오른쪽 코드 창 (튜토에서만 숨김, 접을 수 있음) */}
       <div className="workspace-row" ref={workspaceRowRef}>
       <div className="workspace" onDragOver={handleWorkspaceDragOver} onDrop={handleWorkspaceDrop}>
         <div className="main-column">
@@ -3139,14 +3237,17 @@ export default function TabEditor() {
             notation={drawNotation}
             cursor={cursor}
             selectedNotes={selectedNotes}
-            step={editorMode === 'CHORD' ? 1 : currentStep}
+            step={currentStep}
             lineWidth={scoreLineWidth}
-            clickable={editorMode === 'INPUT' || editorMode === 'TAB' || editorMode === 'CHORD'}
-            chordMode={editorMode === 'CHORD'}
-            selectedChord={editorMode === 'CHORD' ? selectedChord : null}
+            clickable={editorMode === 'INPUT' || editorMode === 'TAB'}
+            showCursor={!isChordZone}
+            laneRange={chordLaneRange}
+            selectedChord={selectedChord}
             onPickChord={handlePickChord}
+            onPickLane={handlePickLane}
+            onDragLane={handleDragLane}
             onDropChord={handleDropChord}
-            tabString={editorMode === 'TAB' ? tabString : null}
+            tabString={editorMode === 'TAB' && !isChordZone ? tabString : null}
             range={inputRange}
             onPickPosition={handlePickPosition}
             onDragRange={handleDragRange}
@@ -3159,6 +3260,12 @@ export default function TabEditor() {
         </div>
         </div>
       </div>
+      {!isTutorialView && (
+      <div className={`chord-panel-side${isChordPanelOpen ? '' : ' is-folded'}`}>
+      <button className="chord-panel-fold" aria-expanded={isChordPanelOpen} onClick={toggleChordPanel}
+        aria-label={isChordPanelOpen ? '코드 창 접기' : '코드 창 펴기'} title={isChordPanelOpen ? '코드 창 접기' : '코드 창 펴기'}>
+        {isChordPanelOpen ? <IconChevronRight /> : <><IconChevronLeft /><span className="chord-panel-fold-text">코드</span></>}
+      </button>
       {isChordPanelOpen && (
         <ChordPanel chord={chordSel} theme={theme} symbolOnly={chordSymbolOnly} onToggleSymbolOnly={() => setChordSymbolOnly(v => !v)}
           onPickRoot={pickChordRoot} onPickQuality={pickChordQuality} onSearchChord={(c) => setChordSel(chordToPanel(c))}
@@ -3175,11 +3282,13 @@ export default function TabEditor() {
           shapes={panelShapes} shape={panelShapes ? pickedShape(chordSel, panelShapes) : null} onPickShape={pickShape}
           accomp={accompScope && {
             pattern: accompPattern, onPattern: setAccompPattern, onMake: makeAccompaniment, onClear: removeAccompaniment,
-            rangeLabel: inputRange ? '선택 구간' : '곡 전체', hasChords: accompScope.hasChords, accNotes: accompScope.accNotes,
+            rangeLabel: selectedRange ? '선택 구간' : '곡 전체', hasChords: accompScope.hasChords, accNotes: accompScope.accNotes,
           }}
           keyRow={keyRow && { ...keyRow, onChange: changeKey }}
           reharm={reharmList ? { items: reharmList, onApply: applyReharmAt }
             : reharmRangeList ? { items: reharmRangeList, onApply: applyReharmRange, range: true } : null} />
+      )}
+      </div>
       )}
       </div>
 
@@ -3195,7 +3304,9 @@ export default function TabEditor() {
             </>
           ) : (<>
           <span className="status-cell">모드 <b>{MODES.find(m => m.id === editorMode).label}</b></span>
-          <span className="status-cell">{MODE_HINTS[editorMode]}</span>
+          {isChordZone
+            ? <span className="status-cell on chord-zone-cell"><b>코드 구역</b> {CHORD_ZONE_HINT}</span>
+            : <span className="status-cell">{MODE_HINTS[editorMode]}</span>}
           {editorMode === 'INPUT' && <span className="status-cell">옥타브 <b>C{octave}</b> <kbd>Ctrl</kbd>+<kbd>←</kbd><kbd>→</kbd></span>}
           {editorMode === 'INPUT' && (
             <span className="status-cell">
@@ -3219,7 +3330,7 @@ export default function TabEditor() {
                 title="켜면 숫자나 지판으로 음을 넣은 뒤 커서가 저절로 다음 자리로 감">자동 전진</button>
             </span>
           )}
-          {(editorMode === 'INPUT' || editorMode === 'TAB' || editorMode === 'CHORD') && (
+          {(editorMode === 'INPUT' || editorMode === 'TAB') && (
             <span className="status-cell">
               <button className="tool-button advance-toggle chord-follow-toggle" aria-pressed={chordFollow} onClick={() => setChordFollow(v => !v)}
                 title="켜면 음을 당기거나 밀 때(Delete, Ctrl+D), 복사·붙여넣기, 박자를 바꿀 때 코드 기호도 음과 같이. 끄면 기호는 원래 시각에 그대로">코드 같이</button>
@@ -3246,7 +3357,7 @@ export default function TabEditor() {
             </span>
           )}
           <span className="status-cell">위치 <b>{cursor.mIndex + 1}마디 {cursorBeat}박</b></span>
-          {inputRange && <span className="status-cell range-cell">선택 <b>{formatBeats(inputRange.end - inputRange.start)}박</b></span>}
+          {selectedRange && <span className="status-cell range-cell">{chordRange ? '코드 선택' : '선택'} <b>{formatBeats(selectedRange.end - selectedRange.start)}박</b></span>}
           </>)}
           <span className={`status-message${status && status.isError ? ' error' : ''}`} role="status" aria-live="polite">
             {status ? status.text : ''}
@@ -3330,19 +3441,19 @@ export default function TabEditor() {
               <tr><td><kbd>-</kbd> <kbd>=</kbd>, <kbd>←</kbd> <kbd>→</kbd>, 구간 선택, <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd>/<kbd>D</kbd></td><td>입력 모드와 같음</td></tr>
             </tbody></table>
 
-            <h3>코드 모드 (<kbd>A</kbd>로 들어가고 나옴, 컴퓨터 건반이 꺼져 있을 때)</h3>
+            <h3>코드 (오른쪽 코드 창 + 악보 위 코드 구역, 어느 모드에서나)</h3>
             <table><tbody>
-              <tr><td><kbd>Z</kbd> ~ <kbd>/</kbd>, <kbd>Q</kbd> ~ <kbd>P</kbd></td><td>근음 고르기 (종류는 오른쪽 창)</td></tr>
-              <tr><td><kbd>Enter</kbd>, 창에서 끌어다 놓기</td><td>그 자리에 코드 기호 넣기 (<kbd>Enter</kbd>는 커서 자리에 넣고 다음 칸으로, 마지막 마디 뒤 빈 곳에 놓으면 마디를 붙임). 칸은 창의 퀀타이즈</td></tr>
-              <tr><td>악보 클릭</td><td>커서 이동, 음이 있는 열이면 그 음의 코드를 창에 보여 줌 (기타는 그 운지)</td></tr>
-              <tr><td>기호 클릭</td><td>그 기호 고르기: <kbd>Del</kbd> 지우기, <kbd>↑</kbd> <kbd>↓</kbd> 반음 옮기기, 근음·종류를 고르면 바뀜</td></tr>
-              <tr><td><kbd>←</kbd> <kbd>→</kbd>, <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>커서 이동 / 구간 선택 (퀀타이즈 한 칸씩). 구간에서 <kbd>Del</kbd>는 기호만 지움</td></tr>
+              <tr><td>코드 구역</td><td>악보 위 옅은 띠. 클릭하면 그 칸이 파랗게 되고, 그때부터 키가 코드에 듦. <kbd>Esc</kbd>를 누르거나 오선보·TAB을 클릭하면 음으로 돌아옴. 칸은 창의 퀀타이즈</td></tr>
+              <tr><td><kbd>Enter</kbd>, 창에서 끌어다 놓기</td><td>그 자리에 코드 기호 넣기 (<kbd>Enter</kbd>는 커서 자리에 넣고 다음 칸으로, 선택 모드에서는 고른 음의 자리에. 마지막 마디 뒤 빈 곳에 놓으면 마디를 붙임)</td></tr>
+              <tr><td>코드 구역에서 <kbd>←</kbd> <kbd>→</kbd></td><td>한 칸씩 (그 칸의 기호를 고름). <kbd>Shift</kbd>와 함께 누르거나 띠를 끌면 코드만 구간 선택, <kbd>Del</kbd>는 기호만 지움</td></tr>
+              <tr><td>기호 클릭</td><td>그 기호 고르기: <kbd>Del</kbd> 지우기, <kbd>↑</kbd> <kbd>↓</kbd> 반음 옮기기, 창에서 근음·종류를 고르면 바뀜</td></tr>
+              <tr><td>오선보·TAB 클릭</td><td>화음이 있는 열이면 그 음의 코드를 창에 보여 줌 (기타는 그 운지)</td></tr>
               <tr><td>검색칸</td><td>코드 이름(GM7, Bb7, C/E)을 치고 <kbd>Enter</kbd>. 종류만 치면(m7) 종류 열을 거름</td></tr>
               <tr><td>코드 표기만 버튼</td><td>끄면 구성음도 넣음 (근음 = 입력 옥타브의 C~B, 길이 = 퀀타이즈 한 칸). 넣은 음은 골라진 채로: <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+<kbd>↑</kbd> <kbd>↓</kbd>, <kbd>-</kbd> <kbd>=</kbd>, <kbd>Del</kbd>는 선택 모드와 같음</td></tr>
               <tr><td><kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></td><td>피아노: 넣은 음 전위 (맨 아래 음을 한 옥타브 위로 / 맨 위 음을 아래로), 기호는 슬래시 표기로 (C/E). 기타: 같은 근음 줄의 다음/이전 모양</td></tr>
               <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></td><td>기타: 근음 줄 바꾸기 (6 → 5 → 4번 줄)</td></tr>
               <tr><td>모양 열 (기타)</td><td>코드 모양 고르기 (개방 코드, 근음 줄과 프렛). 넣은 음이 골라져 있으면 그 음도 바뀜</td></tr>
-              <tr><td><kbd>Esc</kbd></td><td>고른 기호·음·구간 풀기</td></tr>
+              <tr><td>창 왼쪽 위 화살표</td><td>코드 창 접기 / 펴기 (브라우저에 기억)</td></tr>
             </tbody></table>
 
             <h3>보기</h3>

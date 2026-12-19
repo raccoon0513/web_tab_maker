@@ -3,6 +3,7 @@
 // 범위(선택 구간 / 곡 전체), 되돌리기 한 번, 다시 만들면 이전 반주만 바뀜, 코드 없음 → 꺼짐,
 // 기타(3단계): 기타 패턴 목록, 줄 있는 반주 음이 멜로디 줄 아래, 패턴은 악기마다 따로 기억
 const { BASE_URL, output } = require('./support/env.cjs');
+const { clickLane } = require('./support/lane.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
 (async () => {
@@ -37,7 +38,6 @@ const assert = require('assert');
     await seed(data, extra);
     await page.reload(); await page.waitForTimeout(300);
     await page.click('body', { position: { x: 5, y: 5 } });
-    await page.keyboard.press('a');
     assert.equal(await page.locator('.chord-panel').count(), 1);
   };
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('tabEditorScore')));
@@ -77,7 +77,7 @@ const assert = require('assert');
   const melodyOf = (beats) => beats.map(bs => bs.flatMap(x => x.notes.filter(n => !n.acc).map(n => [x.time, n.pitch])));
   assert.deepEqual(melodyOf(await beatsOf()), melodyOf(original), 'melody untouched');
   assert.equal(await disabled('.chord-accomp-clear'), false);
-  assert.equal(await page.locator('.chord-panel').count(), 1, 'still chord mode');
+  assert.equal(await page.locator('.chord-panel').count(), 1, 'panel still open');
 
   // 되돌리기 한 번에 반주가 모두 사라짐
   await page.click('body', { position: { x: 5, y: 5 } });
@@ -96,9 +96,9 @@ const assert = require('assert');
 
   // --- 선택 구간: 2마디만 박마다 화음으로, 그다음 2마디만 지우기 ---
   await page.click('body', { position: { x: 5, y: 5 } });
-  await key('Escape');
-  for (let i = 0; i < 20 && (await pos()) !== '1마디 1박'; i++) await key('ArrowLeft');
-  // 코드 모드의 한 칸 = 코드 퀀타이즈(기본 마디). Shift+→는 처음에 두 칸이므로 Shift+←로 한 칸 줄임
+  await clickLane(page, 1);
+  assert.equal(await pos(), '1마디 1박');
+  // 코드 구역의 한 칸 = 코드 퀀타이즈(기본 마디). Shift+→는 처음에 두 칸이므로 Shift+←로 한 칸 줄임
   await key('ArrowRight');
   assert.equal(await pos(), '2마디 1박');
   await key('Shift+ArrowRight'); await key('Shift+ArrowLeft');
@@ -125,7 +125,7 @@ const assert = require('assert');
 
   // 새로고침해도 고른 패턴 그대로
   await page.reload(); await page.waitForTimeout(300);
-  await page.click('body', { position: { x: 5, y: 5 } }); await page.keyboard.press('a');
+
   assert.equal(await page.inputValue('.chord-accomp-pattern'), 'beats', 'pattern remembered');
 
   // --- 코드 기호가 없으면 만들기가 꺼짐 ---

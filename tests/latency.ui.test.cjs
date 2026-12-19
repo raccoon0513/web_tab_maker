@@ -77,6 +77,10 @@ const { scoreNotes } = require('./support/fakeMic.cjs');
     await page.click('.latency-dialog-ok');
   };
   await page.click('body', { position: { x: 5, y: 5 } });
+  // 페이지를 연 뒤 첫 소리는 컴퓨터에 따라 시계가 늦게 돌기 시작해서(노트북에서 0.5초쯤) 누르는 때를 맞출 수 없음
+  // → 재생을 한 번 해서 소리를 깨워 둠
+  await page.keyboard.press(' '); await page.waitForTimeout(1500);
+  await page.keyboard.press(' '); await page.waitForTimeout(300);
   await setLatency(0);
   assert.deepEqual(await recordKeys(), [[60, 48], [62, 96], [64, 144]], 'latency 0');
   await page.keyboard.press('Control+z'); await page.waitForTimeout(200);

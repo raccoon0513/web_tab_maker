@@ -1,7 +1,8 @@
 // 실행: npm test (tests/README.md 참고)
-// 코드 모드 5단계 (기타): 모양 열, 잘라낸 코드 그림(너트 / "3fr", o x), 모양대로 음 넣기,
+// 코드 창의 기타 모양: 모양 열, 잘라낸 코드 그림(너트 / "3fr", o x), 모양대로 음 넣기,
 // Alt+↑↓ 같은 줄 다른 모양, Alt+Shift+↑↓ 근음 줄 바꾸기, 모양 열 클릭으로 넣은 음 바꾸기. 피아노는 모양 열 없음
 const { BASE_URL, output } = require('./support/env.cjs');
+const { clickLane } = require('./support/lane.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
 (async () => {
@@ -20,8 +21,8 @@ const assert = require('assert');
     }, [instrument, extra]);
     await page.reload(); await page.waitForTimeout(300);
     await page.click('body', { position: { x: 5, y: 5 } });
-    await page.keyboard.press('a');
     assert.equal(await page.locator('.chord-panel').count(), 1);
+    await clickLane(page, 1);   // 키가 코드 구역에 들게
   };
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('tabEditorScore')));
   const key = async (k) => { await page.keyboard.press(k); await page.waitForTimeout(40); };

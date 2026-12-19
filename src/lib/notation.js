@@ -19,7 +19,7 @@ import {
 } from 'vexflow/bravura';
 import { TPQ, measureLength, getTimeSig, sameTimeSig, buildMeasureStarts } from './scoreModel.js';
 import { STANDARD_TUNING, fretOf, noteId } from './guitar.js';
-import { hasChords, chordsOf, chordName } from './chords.js';
+import { chordsOf, chordName } from './chords.js';
 
 export const VIEW_STAFF = 'staff';
 export const VIEW_BOTH = 'both';
@@ -447,7 +447,7 @@ export const engrave = (score, view, tieInfo, theme = '', notation = DEFAULT_NOT
   const showStaff = view !== VIEW_TAB;
   const showTab = view !== VIEW_STAFF;
   const specs = showStaff ? staffSpecs(notation) : [];
-  const top = STAFF_TOP + (hasChords(score) ? CHORD_ROOM : 0);
+  const top = STAFF_TOP + CHORD_ROOM; // 코드 구역 띠는 기호가 없어도 늘 보이므로 자리도 늘 둠 (첫 코드를 넣을 때 악보가 밀리지 않게)
   const staffY = top;
   // 오선마다 맨 위 줄 y (큰보표는 두 개)
   const staffYs = specs.map((_, k) => top + k * GRAND_GAP);

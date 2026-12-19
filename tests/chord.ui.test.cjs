@@ -65,11 +65,11 @@ const assert = require('assert');
   await page.keyboard.press('Control+z'); await page.waitForTimeout(80);
   d = await saved(); assert.equal(d.measures[0].beats.length, 4); assert.deepEqual(d.measures[0].chords, measures[0].chords);
 
-  // 코드가 없는 악보: 기호 없음, 오선이 원래 자리
+  // 코드가 없는 악보: 기호 없음. 코드 구역 띠는 늘 있어서 오선 자리는 같음 (첫 코드를 넣어도 악보가 밀리지 않게)
   await seed({ version: 3, bpm: 120, measures: measures.map(({ chords, ...m }) => m) });
   await page.reload(); await page.waitForTimeout(300);
   assert.equal(await page.locator('.chord-symbol').count(), 0);
-  assert.equal(topWith - await staffTop(), 18, 'chord row room');
+  assert.equal(await staffTop(), topWith, 'same staff position with and without chords');
 
   // 튜토에는 그리지 않음
   await seed({ version: 4, bpm: 120, measures });

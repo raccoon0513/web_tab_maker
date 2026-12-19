@@ -77,3 +77,11 @@ export const IconHelp = () => (
 export const IconMidi = () => (
   <Svg><path d="M6.5 12V3.5l6-1.5v8" /><circle cx="4.8" cy="12" r="1.8" fill="currentColor" /><circle cx="10.8" cy="10" r="1.8" fill="currentColor" /></Svg>
 );
+
+// 코드 창 접기 / 펴기
+export const IconChevronRight = () => (
+  <Svg><path d="M6 3.5l4.5 4.5-4.5 4.5" /></Svg>
+);
+export const IconChevronLeft = () => (
+  <Svg><path d="M10 3.5l-4.5 4.5 4.5 4.5" /></Svg>
+);

@@ -1,9 +1,10 @@
 // 실행: npm test (tests/README.md 참고)
-// 리하모니 2단계 (REHARM_PLAN.md 7장): 코드 모드에서 기호를 고르면 코드 창에 "바꿔 볼 코드" 목록.
+// 리하모니 2단계 (REHARM_PLAN.md 7장): 악보의 기호를 고르면 코드 창에 "바꿔 볼 코드" 목록.
 // 자리(그림 아래, 근음·종류 열 위), 진행 + 방법 이름, 퀀타이즈 칸에 따라 ii–V, 클릭 = 적용(소리, 알림, 고른 기호 그대로),
 // 되돌리기 한 번, 목록 안 키(↑↓ Enter Esc가 악보 쪽으로 넘어가지 않음), 후보 없음, 밝은·어두운 화면
 // 구간 리하모니 (12장): 구간을 고르면 방법마다 한 줄 + 바뀌는 곳 수, 0곳은 누를 수 없음, 적용(되돌리기 한 번, 구간 그대로), 반주 만들기와 이어 쓰기
 const { BASE_URL, output } = require('./support/env.cjs');
+const { clickLane } = require('./support/lane.cjs');
 const { chromium } = require('playwright');
 const assert = require('assert');
 (async () => {
@@ -38,7 +39,6 @@ const assert = require('assert');
   }, { version: 4, bpm: 100, instrument: 'piano', measures });
   await page.reload(); await page.waitForTimeout(300);
   await page.click('body', { position: { x: 5, y: 5 } });
-  await page.keyboard.press('a');
   assert.equal(await page.locator('.chord-panel').count(), 1);
 
   const symbols = () => page.$$eval('.chord-symbol', es => es.map(e => e.textContent));
@@ -135,23 +135,29 @@ const assert = require('assert');
   assert.equal(await page.textContent('.chord-reharm .chord-list-empty'), '바꿔 볼 코드 없음');
   assert.equal(await page.locator('.chord-reharm-item').count(), 0);
 
-  // 어두운 화면 (Dm을 고른 목록), 코드 모드를 나가면 창과 함께 없음
+  // 어두운 화면 (Dm을 고른 목록), Esc로 음 쪽으로 돌아가면 없음
   await page.click('.chord-symbol:text-is("Dm")'); await page.waitForTimeout(80);
   assert.ok(await page.locator('.chord-reharm-item').count() > 0);
   await page.click('button[title="어두운 화면으로"]'); await page.waitForTimeout(100);
   await page.screenshot({ path: output('reharm_dark.png') });
   await page.click('button[title="밝은 화면으로"]');
-  await key('a');
+  await key('Escape');
   assert.equal(await page.locator('.chord-reharm').count(), 0);
 
   // --- 구간 리하모니: 기호 대신 구간(1~4마디)을 고름 ---
   await page.evaluate((d) => localStorage.setItem('tabEditorScore', JSON.stringify(d)), { version: 4, bpm: 100, instrument: 'piano', measures });
   await page.reload(); await page.waitForTimeout(300);
   await page.click('body', { position: { x: 5, y: 5 } });
-  await key('a');
   await page.click('.chord-quantize button[data-unit="measure"]'); await page.waitForTimeout(80);
   assert.equal(await pos(), '1마디 1박');
   assert.equal(await page.locator('.chord-reharm').count(), 0, '구간도 기호도 없음');
+  // 음 구간(입력 모드 Shift+→)에는 목록이 나오지 않음. 코드 구역을 클릭하면 음 구간은 풀림
+  await key('Shift+ArrowRight');
+  assert.ok((await page.textContent('.statusbar')).includes('선택 2박'));
+  assert.equal(await page.locator('.chord-reharm').count(), 0, '음 구간에는 없음');
+  await clickLane(page, 1);
+  assert.ok(!(await page.textContent('.statusbar')).includes('선택 2박'));
+  assert.equal(await page.locator('.chord-symbol.is-selected').count(), 1, '칸 첫머리의 기호를 고름');
   // Shift+→ 세 번 = 시작 마디 + 세 마디 = 1~4마디
   for (let i = 0; i < 3; i++) await key('Shift+ArrowRight');
   assert.ok((await page.textContent('.statusbar')).includes('선택 16박'));
